@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<!-- iPad: added to the Home Screen it opens full screen, like an app -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BipaDipa">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#191a23">
+<meta name="format-detection" content="telephone=no">
+<title>BipaDipa</title>
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<script>
+/* Website copy only (https, e.g. GitHub Pages): keep a saved copy so it opens offline. */
+if (location.protocol === 'https:' && 'serviceWorker' in navigator && !window.chrome?.webview) {
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+<script>
+/* Keep the native file watcher reachable if an unfinished script cannot start the app. */
+(() => {
+  if (location.protocol !== 'file:' || !window.chrome?.webview) return;
+  const listeners = new AbortController(), held = new Set();
+  const opts = { capture: true, passive: true, signal: listeners.signal };
+  let timer, queued = false, starting = false, lastInput = performance.now();
+  const touch = () => { lastInput = performance.now(); };
+  for (const name of ['keydown', 'keyup', 'input', 'wheel', 'pointermove']) window.addEventListener(name, touch, opts);
+  window.addEventListener('pointerdown', e => { held.add(e.pointerId); touch(); }, opts);
+  for (const name of ['pointerup', 'pointercancel']) window.addEventListener(name, e => { held.delete(e.pointerId); touch(); }, opts);
+  window.addEventListener('blur', () => { held.clear(); touch(); }, opts);
+  function recover() {
+    if (!queued || window.BipaUpdates !== hook) return;
+    try { if (typeof Doc !== 'undefined' && Doc.p) return; }
+    catch (e) { if (!(e instanceof ReferenceError)) return; } // A failed script can leave Doc uninitialized.
+    if (document.querySelector('#editor:not(.hidden)')) return;
+    if (starting || document.readyState !== 'complete' || held.size || performance.now() - lastInput < 1600 ||
+        document.querySelector('.backdrop, .menu, .pop, input[type=file]') ||
+        document.activeElement?.matches('input, textarea, select, [contenteditable=true]')) {
+      timer = setTimeout(recover, 1000);
+      return;
+    }
+    location.reload(); // Preserve the previous page's one-time project restore token.
+  }
+  const hook = window.BipaUpdates = {
+    request() { queued = true; clearTimeout(timer); timer = setTimeout(recover, 1000); },
+    cancel() { queued = false; clearTimeout(timer); },
+    register(app, firstScreen) {
+      starting = true;
+      Promise.resolve(firstScreen).then(() => {
+        clearTimeout(timer);
+        listeners.abort();
+        window.BipaUpdates = app;
+        if (queued) app.request?.();
+      }).catch(error => { starting = false; console.error(error); });
+    },
+  };
+})();
+</script>
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/editor.css">
+<link rel="stylesheet" href="css/gallery.css">
+<link rel="stylesheet" href="css/timeline.css">
+<link rel="stylesheet" href="css/rigger.css">
+</head>
+<body>
+<section id="gallery" class="screen"></section>
+
+<section id="editor" class="screen hidden">
+  <header id="topbar">
+    <button class="ib" id="btn-home" data-icon="back" title="Back to projects" aria-label="Back to projects"></button>
+    <div class="project-identity">
+      <button id="proj-name" class="proj-name" title="Rename animation"></button>
+      <div class="canvas-meta"><button id="mode-chip" title="Change canvas format"></button><span id="save-state" class="save-state" role="status"></span></div>
+    </div>
+    <div class="history-pair">
+      <button class="ib" id="btn-undo" data-icon="undo" title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+      <button class="ib" id="btn-redo" data-icon="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"></button>
+    </div>
+    <button class="chip" id="btn-layers" title="Layers" aria-label="Layers" aria-controls="layers"><span data-icon="layers"></span><span class="lb-t">Layers</span><b class="lcount" id="layer-count">1</b></button>
+    <button class="primary" id="btn-export" title="Export animation" aria-label="Export animation"><span data-icon="export"></span><span class="export-label">Export</span></button>
+    <button class="ib" id="btn-menu" data-icon="more" title="Project menu" aria-label="Project menu" aria-haspopup="menu"></button>
+  </header>
+  <div id="workspace">
+    <nav id="toolbar" aria-label="Drawing tools"><div class="tool-rack"></div></nav>
+    <aside id="tool-panel" class="hidden" aria-labelledby="options-heading">
+      <div class="tool-panel-head"><h2 id="options-heading">Tool settings</h2><button class="ib" id="close-options" data-icon="close" aria-label="Close tool settings" title="Close tool settings"></button></div>
+      <div id="optbar"></div>
+    </aside>
+    <div id="stage">
+      <canvas id="view"></canvas>
+      <canvas id="overlay"></canvas>
+    </div>
+    <aside id="layers" class="hidden"></aside>
+    <aside id="sidebar" aria-label="Quick settings"></aside>
+  </div>
+  <footer id="timeline">
+    <div id="tl-controls"></div>
+    <div id="tl-scroll">
+      <div id="tl-inner">
+        <div id="tl-ruler"></div>
+        <div id="tl-layers" role="group" aria-label="Layer timeline"></div>
+        <div id="tl-audio"></div>
+        <div id="tl-head"></div>
+      </div>
+    </div>
+  </footer>
+</section>
+
+<div id="layer-root"></div>
+
+<!-- Libraries (no build step: plain scripts, every file adds globals) -->
+<script src="js/lib/icons.js"></script>
+<script src="js/lib/gif.js"></script>
+<script src="js/lib/zip.js"></script>
+<script src="js/lib/wav.js"></script>
+<script src="js/lib/sfx.js"></script>
+<!-- App -->
+<script src="js/util.js"></script>
+<script src="js/modes.js"></script>
+<script src="js/db.js"></script>
+<script src="js/doc.js"></script>
+<script src="js/render.js"></script>
+<script src="js/brushes.js"></script>
+<script src="js/joins.js"></script>
+<script src="js/fill.js"></script>
+<script src="js/stage.js"></script>
+<script src="js/select.js"></script>
+<script src="js/tools.js"></script>
+<script src="js/ruler.js"></script>
+<script src="js/rig.js"></script>
+<script src="js/bones.js"></script>
+<script src="js/meshdraw.js"></script>
+<script src="js/bonerig.js"></script>
+<script src="js/rigger.js"></script>
+<script src="js/reference.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/colorpicker.js"></script>
+<script src="js/layers.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/player.js"></script>
+<script src="js/timeline.js"></script>
+<script src="js/exporter.js"></script>
+<script src="js/importer.js"></script>
+<script src="js/gallery.js"></script>
+<script src="js/desktop-updates.js"></script>
+<script src="js/tween.js"></script>
+<script src="js/looks.js"></script>
+<script src="js/characters.js"></script>
+<script src="js/sidebar.js"></script>
+<script src="js/minibar.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
