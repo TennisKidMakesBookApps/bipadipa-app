@@ -31,7 +31,9 @@ const Stage = {
     // iPad Safari: pencil and finger input on the drawing is ours. Without this it can scroll, zoom the
     // page, start text selection or the magnifier, and cut a stroke short.
     for (const t of ['touchstart', 'touchmove']) o.addEventListener(t, (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
-    for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, (e) => e.preventDefault());
+    for (const t of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(t, (e) => e.preventDefault());
+    // Safari (not the app shell) ignores user-scalable=no: two fingers anywhere would zoom the whole page instead.
+    document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
     // checkerboard for transparent backgrounds
     const ck = createCanvas(16, 16), cx = ck.getContext('2d');
     cx.fillStyle = '#ffffff'; cx.fillRect(0, 0, 16, 16);
@@ -417,7 +419,10 @@ const Stage = {
     if (this.palms.delete(e.pointerId)) return;
     if (!this.pointers.delete(e.pointerId)) return;
     // iPadOS cancels a touch it decides was a palm: take back what it moved.
-    if (cancelled && e.type === 'pointercancel' && e.pointerType === 'touch' && (this.mode === 'gesture' || this.mode === 'pan')) this.restoreView();
+    // Only when the Pencil was just used (a palm): Safari on the iPad also cancels the fingers at the end of an ordinary
+    // pinch, and taking that back made every zoom snap back to fit (Luke, 2026-12-08, Home Screen website copy).
+    if (cancelled && e.type === 'pointercancel' && e.pointerType === 'touch' && (this.mode === 'gesture' || this.mode === 'pan') &&
+        performance.now() - (this.penSeen || -1e9) < this.PALM_MS) this.restoreView();
     if (this.mode === 'gesture') {
       if (cancelled) this.gesture.tap = false;
       const remaining = this.touches().length;

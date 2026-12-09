@@ -4,7 +4,10 @@
    between: the app draws them. Empty frames already between them are used first, new frames are added for the rest
    (the other layers hold their drawing on those). One undo step takes it all back.
 
-   How a frame in between is made (no strokes are kept, so it works on the pictures):
+   The in-betweens are drawn as moving lines by inbetween.js (Luke, 2026-12-08: the character should move, not fade).
+   When a drawing can't be traced that way (shading, texture, scribbles), the picture morph below is used instead.
+
+   How the picture morph makes a frame in between (no strokes are kept, so it works on the pictures):
    1. Each drawing is cut into its separate pieces (joined-up ink). Pieces of the first drawing are matched with
       pieces of the second by place, size and colour; if that doesn't work out, each drawing is one piece.
    2. For each pair: how it moved, turned and grew (centre, spread and main direction of its ink), then how its
@@ -57,23 +60,44 @@ const Tween = {
     for (let k = from + 1; k < to; k++) {
       if (this.has(layer, k)) { this.say(`Frame ${k + 1} has a drawing in between. Pick two frames with nothing between them`); return; }
     }
-    const gap = to - from - 1, counts = [...new Set([1, 2, 3, 4, 5, 6, 8, gap])].filter((n) => n >= Math.max(1, gap)).sort((x, y) => x - y);
     this.stop();
-    UI.menu(this.anchor || document.body, [
-      { label: `How many frames between ${from + 1} and ${to + 1}?`, disabled: true },
-      ...counts.map((n) => ({ label: n + (n > 1 ? ' frames' : ' frame'), icon: 'plus', onClick: () => this.fill(layer, from, to, n) })),
-    ]);
+    this.askCount(from, to).then((n) => { if (n) this.fill(layer, from, to, n); });
   },
+  /* How many frames go between: 1 to 50 (Luke, 2026-12-08), or more when there are more empty frames there already. */
+  askCount(from, to) {
+    const gap = to - from - 1, min = Math.max(1, gap), max = Math.max(50, gap);
+    let n = clamp(gap || 5, min, max);
+    const num = h('output', { class: 'tw-num' }, String(n));
+    const range = h('input', { type: 'range', class: 'tw-range', min, max, step: 1, value: n, 'aria-label': 'Frames in between' });
+    const set = (v) => { n = clamp(Math.round(v), min, max); num.textContent = n; range.value = n; };
+    range.addEventListener('input', () => set(+range.value));
+    const step = (d, label) => h('button', { class: 'tw-step', 'aria-label': label, onclick: () => set(n + d) }, d < 0 ? '−' : '+');
+    const body = h('div', { class: 'tw-pick' },
+      h('div', { class: 'tw-row' }, step(-1, 'One less'), num, step(1, 'One more')), range,
+      gap ? h('p', { class: 'tw-note' }, `${gap} empty frame${gap > 1 ? 's are' : ' is'} there already; more are added if you pick more.`) : null);
+    return new Promise((res) => UI.modal({
+      title: `Frames between ${from + 1} and ${to + 1}`, body, cls: 'tw-modal',
+      buttons: [{ label: 'Cancel', value: null }, { label: 'Draw them', primary: true, value: 'ok' }],
+      onClose: (v) => res(v === 'ok' ? n : null),
+    }));
+  },
+  /* Slow in and out a little at both drawings, like an animator spaces them (half of a full ease). */
+  ease(t) { return t - 0.5 * Math.sin(2 * Math.PI * t) / (2 * Math.PI); },
 
   /* Draw `total` in-betweens of frames a and b on this layer: into the empty frames between them first, then into new
      frames added just before b. */
   async fill(layer, a, b, total) {
     const p = Doc.p, F = p.frames, gap = b - a - 1, add = Math.max(0, total - gap);
-    const ts = Array.from({ length: total }, (_, k) => (k + 1) / (total + 1));
+    const ts = Array.from({ length: total }, (_, k) => this.ease((k + 1) / (total + 1)));
     const prog = total > 1 ? UI.progress('Drawing in-betweens') : null;
     let cells;
     try {
-      cells = await this.make(F[a].cells[layer.id], F[b].cells[layer.id], p.width, p.height, ts, (k) => prog && prog.set(k / total, `In-between ${k} of ${total}`));
+      // drawn as moving lines (inbetween.js); the picture morph below only when the drawings can't be traced
+      const step = (k) => prog && prog.set(k / total, `In-between ${k} of ${total}`);
+      let drawn = null;
+      try { drawn = await Inbetween.make(F[a].cells[layer.id], F[b].cells[layer.id], p.width, p.height, ts, step); }
+      catch (e) { console.error(e); }
+      cells = drawn || await this.make(F[a].cells[layer.id], F[b].cells[layer.id], p.width, p.height, ts, step);
     } catch (e) {
       console.error(e);
       if (prog) prog.close();

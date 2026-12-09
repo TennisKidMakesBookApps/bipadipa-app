@@ -851,9 +851,7 @@ const Timeline = {
       Player.stop();
       if (this.pick) { this.pick(i, li); return; } // Between is waiting for two frames (tween.js)
       // a second tap on the same frame soon after: its quick popup (the frame may have been drawn again in between)
-      const now = performance.now(), last = this.lastTap;
-      if (last && last.i === i && last.li === li && now - last.at < 400) { this.lastTap = null; this.quickMenu(cell, i, li); return; }
-      this.lastTap = { i, li, at: now };
+      if (this.tapFrame(cell, i, li)) return;
       Doc.go(i, li);
     });
     cell.addEventListener('contextmenu', e => {
@@ -864,8 +862,14 @@ const Timeline = {
       if (performance.now() - heldAt > 1500) this.frameMenu(cell, i, li);
     });
   },
-  /* Double-tap a frame (Luke, 2026-12-07): Copy (this layer's drawing, for the Paste button at the top), Copy forwards,
-     Copy back, Delete (this drawing only). */
+  /* Double-tap a frame (Luke, 2026-12-07/08), in this order: Copy forward, Copy back, Delete (this drawing only), Copy
+     (this layer's drawing, for the Paste button at the top). Also from the Painting strip (minibar.js). */
+  tapFrame(anchor, i, li) {
+    const now = performance.now(), last = this.lastTap;
+    if (last && last.i === i && last.li === li && now - last.at < 400) { this.lastTap = null; this.quickMenu(anchor, i, li); return true; }
+    this.lastTap = { i, li, at: now };
+    return false;
+  },
   quickMenu(anchor, i, li) {
     const l = Doc.p.layers[li];
     if (!l || l.kind === 'group' || l.rig) return;
@@ -874,10 +878,10 @@ const Timeline = {
     UI.menu(anchor, [
       // a character's part: a drawing swapped in for just this frame (a smear or impact), then back to the usual one
       part ? { label: 'Just this frame', icon: 'clock', checked: once, disabled: !drawn, onClick: () => Doc.setOnce(i, l, !once) } : null,
-      { label: 'Copy', icon: 'copy', disabled: !drawn, onClick: () => Doc.copyDrawing(i, l) },
-      { label: 'Copy forwards', icon: 'chevron-right', disabled: !drawn, onClick: () => Doc.copyDrawingTo(i, l, 1) },
+      { label: 'Copy forward', icon: 'chevron-right', disabled: !drawn, onClick: () => Doc.copyDrawingTo(i, l, 1) },
       { label: 'Copy back', icon: 'chevron-left', disabled: !drawn, onClick: () => Doc.copyDrawingTo(i, l, -1) },
       { label: 'Delete', icon: 'trash', danger: true, disabled: !drawn, onClick: () => Doc.deleteDrawing(i, l) },
+      { label: 'Copy', icon: 'copy', disabled: !drawn, onClick: () => Doc.copyDrawing(i, l) },
     ]);
   },
   frameMenu(anchor, i, li = Doc.li) {
