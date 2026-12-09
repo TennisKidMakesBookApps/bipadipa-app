@@ -26,6 +26,7 @@ const MegaPanel = {
 
   init() {
     this.tab = Prefs.d.megaTab || 'move';
+    this.sections = new Map();
     this.el = h('aside', { id: 'megapanel', 'aria-label': 'Mega Studio' });
     $('#stage').after(this.el);
     this.openBtn = h('button', { class: 'mp-open', title: 'Show the Mega panel', onclick: () => this.setOpen(true) }, icon('chevron-left'), h('span', null, 'Mega'));
@@ -48,6 +49,56 @@ const MegaPanel = {
   sync() {
     $('#editor').classList.toggle('mp-closed', !this.open());
     this.render();
+  },
+  makeDivider() {
+    const dock = this.el, editor = $('#editor');
+    const grip = h('div', { class: 'mp-divider', role: 'separator', tabindex: 0,
+      'aria-label': 'Resize Mega inspector', 'aria-controls': 'megapanel', title: 'Drag to resize the inspector. Double-click to reset.' });
+    const vertical = () => !matchMedia('(orientation: portrait) and (min-width: 601px)').matches;
+    const bounds = (side) => side ? [240, Math.max(240, Math.min(580, innerWidth * .5))] :
+      [160, Math.max(160, $('#workspace').clientHeight - 160)];
+    const measure = (side) => side ? dock.offsetWidth : dock.offsetHeight;
+    const apply = () => {
+      if (!Mega.on() || !this.open()) return;
+      const side = vertical(), [min, max] = bounds(side);
+      const saved = Prefs.d[side ? 'megaWidth' : 'megaHeight'];
+      editor.style.removeProperty(side ? '--mp-h' : '--mp-w');
+      const prop = side ? '--mp-w' : '--mp-h';
+      if (Number.isFinite(saved)) editor.style.setProperty(prop, Math.round(clamp(saved, min, max)) + 'px');
+      else editor.style.removeProperty(prop);
+      grip.setAttribute('aria-orientation', side ? 'vertical' : 'horizontal');
+      grip.setAttribute('aria-valuemin', min);
+      grip.setAttribute('aria-valuemax', Math.round(max));
+      grip.setAttribute('aria-valuenow', measure(side));
+    };
+    this.sizeDock = apply;
+    const resize = (size) => {
+      const side = vertical(), [min, max] = bounds(side);
+      Prefs.d[side ? 'megaWidth' : 'megaHeight'] = Math.round(clamp(size, min, max));
+      apply();
+    };
+    let drag = null;
+    const direction = () => vertical() && document.documentElement.classList.contains('lefty') ? 1 : -1;
+    grip.onpointerdown = (e) => {
+      if (!e.isPrimary || e.button !== 0) return;
+      e.preventDefault();
+      drag = { id: e.pointerId, start: vertical() ? e.clientX : e.clientY, size: measure(vertical()) };
+      grip.setPointerCapture(e.pointerId);
+    };
+    grip.onpointermove = (e) => {
+      if (drag?.id === e.pointerId) resize(drag.size + direction() * ((vertical() ? e.clientX : e.clientY) - drag.start));
+    };
+    grip.onlostpointercapture = () => { if (drag) { drag = null; Prefs.save(); } };
+    grip.ondblclick = () => { delete Prefs.d[vertical() ? 'megaWidth' : 'megaHeight']; apply(); Prefs.save(); };
+    grip.onkeydown = (e) => {
+      const keys = vertical() ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+      if (!keys.includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation();
+      resize(measure(vertical()) + (e.key === keys[0] ? -1 : 1) * direction() * (e.shiftKey ? 64 : 16));
+      Prefs.save();
+    };
+    new ResizeObserver(apply).observe($('#workspace'));
+    return grip;
   },
   pickTool(id) {
     Player.stop();
@@ -72,25 +123,56 @@ const MegaPanel = {
     if (!this.el) return;
     this.pending = false;
     if (this.undo) this.undo.flush('Change');
-    if (!Mega.on() || !Doc.p || !this.open()) { this.el.replaceChildren(); this.undo = null; return; }
+    if (!Mega.on() || !Doc.p || !this.open()) {
+      this.el.replaceChildren(); this.undo = null;
+      $('#editor').style.removeProperty('--mp-w'); $('#editor').style.removeProperty('--mp-h');
+      return;
+    }
     this.undo = Mega.liveUndo();
     const t = Mega.target(), keep = this.body && this.shownTab === this.tab ? this.body.scrollTop : 0;
     const head = h('div', { class: 'mp-head' },
-      h('div', { class: 'mp-who' }, icon(t && t.kind === 'group' ? 'folder' : 'layers'), h('b', null, t ? t.name : ''), h('span', { class: 'mp-frame' }, 'Frame ' + (Doc.fi + 1))),
+      h('div', { class: 'mp-who' }, icon(t && t.kind === 'group' ? 'folder' : 'layers'),
+        h('div', { class: 'mp-context' }, h('b', { title: t?.name }, t?.name || 'Scene'), h('span', { class: 'mp-time' }, 'Frame ' + (Doc.fi + 1)))),
+      h('button', { class: 'btn mp-views', 'aria-haspopup': 'menu', onclick: (e) => this.views(e.currentTarget) },
+        'Views', icon('chevron-down')),
       h('button', { class: 'ib mp-hide', title: 'Hide the Mega panel', 'aria-label': 'Hide the Mega panel', onclick: () => this.setOpen(false) }, icon('chevron-right')));
     const tabs = h('div', { class: 'mp-tabs', role: 'tablist' }, ...this.TABS.map(([id, label, ic, title]) =>
       h('button', { class: 'mp-tab' + (id === this.tab ? ' on' : ''), role: 'tab', 'aria-selected': String(id === this.tab), title,
         onclick: () => { this.tab = id; Prefs.d.megaTab = id; Prefs.save(); this.render(); } }, icon(ic), h('span', null, label))));
     this.body = h('div', { class: 'mp-body', role: 'tabpanel' }, ...(this[this.tab] ? this[this.tab]() : []));
-    this.el.replaceChildren(head, tabs, this.body);
+    if (!this.divider) this.divider = this.makeDivider();
+    this.el.replaceChildren(head, tabs, this.body, this.divider);
+    this.sizeDock();
     // a slider let go: one undo step for what it changed
     for (const i of this.body.querySelectorAll('input[type=range]')) i.addEventListener('change', () => this.undo && this.undo.flush('Change'));
     this.body.scrollTop = keep;
     this.shownTab = this.tab;
   },
-  sec(title, ...kids) { return h('section', { class: 'mp-sec' }, title ? h('h3', null, title) : null, ...kids); },
+  sec(title, ...kids) {
+    const key = this.tab + '/' + title;
+    const open = this.sections.get(key) ?? !['Master controllers', 'Depth', 'Drawing help'].includes(title);
+    const summary = h('summary', null, title, icon('chevron-down'));
+    const section = h('details', { class: 'mp-sec mp-fold', open },
+      summary, h('div', { class: 'mp-section-content' }, ...kids));
+    summary.onclick = () => this.sections.set(key, !section.open);
+    section.ontoggle = () => { if (section.isConnected) this.sections.set(key, section.open); };
+    return section;
+  },
   note(text) { return h('p', { class: 'mg-note' }, text); },
   big(ic, label, fn, on = false) { return h('button', { class: 'btn mp-big' + (on ? ' on' : ''), onclick: fn }, icon(ic), label); },
+
+  views(anchor) {
+    if (!Mega.on() || !Doc.p) return;
+    UI.menu(anchor, [
+      { label: 'Function editor', icon: 'curve', onClick: () => MegaChannels.open() },
+      { label: 'Exposure sheet', icon: 'grid', onClick: () => MegaPlus.xsheet() },
+      { label: 'Scene graph', icon: 'layers', onClick: () => MegaNetwork.open() },
+      { label: 'Scene markers', icon: 'target', onClick: () => MegaMarkers.open() },
+      '-',
+      { label: 'Contour drawing', icon: 'pencil', onClick: () => MegaContour.open() },
+      { label: 'Animation clips', icon: 'film', onClick: () => MegaTemplates.open() },
+    ]);
+  },
 
   /* the keys of a track: where they are (tap = go there), and make / remove one on this frame */
   keys(ct) {
@@ -142,7 +224,7 @@ const MegaPanel = {
         ok ? MegaPlus.swapsBody(l) : null),
       this.sec('Lip-sync', this.note('Picks the mouth for every frame from a sound. Keep the mouths first and name them A, B, C, D, E, F and X.'),
         this.big('mouth', 'Lip-sync…', () => MegaPlus.lipSync())),
-      this.sec('Xsheet', this.note('Every drawing on every frame in a table.'), this.big('grid', 'Open the Xsheet', () => MegaPlus.xsheet())),
+      this.sec('Exposure sheet', this.note('See which drawing appears on each frame. Hold a drawing or repeat a sequence across a range.'), this.big('grid', 'Open exposure sheet', () => MegaPlus.xsheet())),
     ];
   },
   scene() {

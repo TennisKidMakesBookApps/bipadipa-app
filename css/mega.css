@@ -105,6 +105,48 @@ html.lefty #editor.mega.mp-closed .mp-open { right: auto; left: calc(var(--rail-
 .mg-ctrl-box input[type=range] { flex: 1; }
 .mp-dia { width: 8px; height: 8px; border-radius: 2px; transform: rotate(45deg); background: #ff9f1c; border: 1.5px solid #1a2030; flex: none; }
 .mp-key.on .mp-dia { background: #fff; }
+
+#megapanel .mp-context { display: grid; min-width: 0; gap: 2px; }
+#megapanel .mp-time { color: var(--ink-2); font: 550 11px var(--font); font-variant-numeric: tabular-nums; }
+#megapanel .mp-views { display: inline-flex; align-items: center; gap: 5px; min-height: 36px; padding: 0 10px; }
+#megapanel .mp-views .ic { width: 14px; height: 14px; }
+#megapanel .mp-fold { display: block; padding: 0; }
+#megapanel .mp-fold > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; list-style: none;
+  min-height: 44px; cursor: pointer; color: var(--ink); font: 650 14px var(--font-d);
+}
+#megapanel .mp-fold > summary::-webkit-details-marker { display: none; }
+#megapanel .mp-fold > summary .ic { width: 14px; height: 14px; color: var(--ink-2); transform: rotate(-90deg); }
+#megapanel .mp-fold[open] > summary .ic { transform: none; }
+#megapanel .mp-section-content { display: grid; gap: 10px; padding: 0 0 16px; }
+#megapanel .mp-section-content > * { min-width: 0; }
+#megapanel .mp-divider {
+  position: absolute; z-index: 1; inset: 0 auto 0 -4px; width: 9px; touch-action: none; cursor: ew-resize;
+}
+html.lefty #megapanel .mp-divider { left: auto; right: -4px; }
+#megapanel .mp-divider::after { content: ''; position: absolute; inset: 0 3px; }
+#megapanel .mp-divider:is(:hover,:focus-visible,:active)::after { background: var(--flag); }
+@media (orientation: portrait) and (min-width: 601px) {
+  #megapanel .mp-divider, html.lefty #megapanel .mp-divider { inset: -4px 0 auto; width: auto; height: 9px; cursor: ns-resize; }
+  #megapanel .mp-divider::after { inset: 3px 0; }
+}
+@media (max-width: 600px) { #megapanel .mp-divider { display: none; } }
+#editor.mega .mp-ruler-marker {
+  position: absolute; top: 1px; z-index: 1; padding: 1px 5px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; border-radius: 2px 5px 5px 2px; border-left: 3px solid var(--flag);
+  background: var(--panel-2); color: var(--ink); font: 650 10px/13px var(--font); text-align: left;
+}
+.mp-marker-form { display: grid; grid-template-columns: 6em 1fr; gap: 12px; align-items: end; }
+.mp-marker-form label { display: grid; min-width: 0; gap: 5px; font-size: 13px; }
+.mp-marker-form input { width: 100%; box-sizing: border-box; }
+.mp-marker-form .mg-row { grid-column: 1 / -1; }
+.mp-marker-dialog [role=status]:not(:empty) { margin-top: 8px; }
+.mp-marker-list { margin-top: 16px; display: grid; gap: 3px; max-height: 42vh; overflow: auto; }
+.mp-marker-row { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); }
+.mp-marker-row .ib { flex: none; width: 40px; min-height: 40px; }
+.mp-marker-jump { flex: 1; min-width: 0; min-height: 40px; display: flex; align-items: center; gap: 10px; text-align: left; }
+.mp-marker-jump b { min-width: 32px; color: var(--flag); font-variant-numeric: tabular-nums; }
+.mp-marker-jump span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* iPad held upright: the panel goes along the bottom (above the frames), its sections in two columns */
 @media (orientation: portrait) and (min-width: 601px) {
   #editor { --mp-h: min(340px, 34vh); }

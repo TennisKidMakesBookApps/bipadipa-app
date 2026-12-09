@@ -202,7 +202,8 @@ const Timeline = {
     if (Mega.on()) for (const q of Mega.keyList(Mega.camData())) {
       frag.append(h('span', { class: 'tl-camkey', title: 'Camera key on frame ' + (q.i + 1), style: { left: this.columnLeft(this.starts[q.i] * this.slot + this.slot / 2) } }, icon('camera')));
     }
-    this.ruler.append(frag);
+      if (Mega.on()) MegaMarkers.drawRuler(frag, this);
+      this.ruler.append(frag);
   },
   setCurrent(offset = 0) {
     if (!Doc.p) return;

@@ -1,0 +1,20 @@
+.mtpl-modal { width: min(520px, calc(100vw - 24px)); }
+.mtpl-modal .mtpl-tabs { display: flex; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.mtpl-modal .mtpl-tabs button[aria-pressed="true"] { color: var(--flag-ink); background: var(--flag); }
+.mtpl-modal .mtpl-pane { display: grid; gap: 12px; padding-top: 14px; }
+.mtpl-modal .mtpl-card { display: grid; grid-template-columns: 66px minmax(0, 1fr) auto auto; align-items: center; gap: 9px; }
+.mtpl-modal .mtpl-card img { width: 66px; height: 50px; object-fit: contain; border-radius: 7px; background: var(--panel-2); }
+.mtpl-modal .mtpl-card-info, .mtpl-modal .mtpl-field, .mtpl-modal .mtpl-form { display: grid; gap: 5px; min-width: 0; }
+.mtpl-modal .mtpl-card-info strong { overflow-wrap: anywhere; }
+.mtpl-modal .mtpl-card-info span, .mtpl-modal .mtpl-field span { font-size: 12px; color: var(--ink-2); }
+.mtpl-modal .mtpl-form { gap: 12px; }
+.mtpl-modal .mtpl-field input, .mtpl-modal .mtpl-field select { width: 100%; min-width: 0; }
+.mtpl-modal .mtpl-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mtpl-modal .mtpl-form .primary { justify-self: start; }
+.mtpl-modal .mtpl-timing-choice { display: grid; height: auto; text-align: left; justify-items: start; gap: 4px; padding: 12px; white-space: normal; }
+.mtpl-modal .mtpl-timing-choice span { color: var(--ink-2); font-size: 12px; font-weight: 450; }
+.mtpl-modal .mg-note { margin: 0; }
+@media (max-width: 440px) {
+  .mtpl-modal .mtpl-card { grid-template-columns: 42px minmax(0, 1fr) auto auto; gap: 5px; }
+  .mtpl-modal .mtpl-card img { width: 42px; height: 42px; }
+}

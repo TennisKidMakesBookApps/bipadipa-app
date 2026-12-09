@@ -1,0 +1,36 @@
+.modal.mc-editor { width: min(960px, 100%); }
+.mc-editor .mc-grid { display: grid; grid-template-columns: minmax(0, 1fr) 192px; gap: 16px; }
+.mc-editor .mc-view { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.mc-editor .mc-info, .mc-editor .mc-count { color: var(--ink-2); font-size: 12px; }
+.mc-editor .mc-info b { color: var(--ink); }
+.mc-editor .mc-canvas {
+  display: block; width: 100%; height: clamp(200px, 48vh, 460px);
+  background: var(--desk); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line);
+  touch-action: none; cursor: crosshair;
+}
+.mc-editor .mc-pan { cursor: grab; }
+.mc-editor .mc-pan:active { cursor: grabbing; }
+.mc-editor .mc-navigation, .mc-editor .mc-actions { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.mc-editor .mc-navigation button, .mc-editor .mc-actions button { min-width: 36px; min-height: 34px; }
+.mc-editor .mc-navigation button[aria-pressed="true"] { background: var(--flag-soft); color: var(--flag); }
+.mc-editor .mc-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+.mc-editor .mc-fields { display: grid; gap: 9px; }
+.mc-editor .mc-field { display: grid; grid-template-columns: minmax(75px, 1fr) minmax(0, 1.2fr); align-items: center; gap: 6px; font-size: 12px; }
+.mc-editor .mc-field .inp, .mc-editor .mc-field input[type="color"] { min-width: 0; width: 100%; height: 33px; }
+.mc-editor .mc-field input[type="color"] { border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); }
+.mc-editor .mc-field :disabled { opacity: .45; }
+.mc-editor .mc-check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.mc-editor .mc-check input { width: 18px; height: 18px; accent-color: var(--flag); }
+.mc-editor .mc-inspector p { margin: 12px 0 0; font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+.mc-editor .mc-inspector .mc-save-help { padding-top: 9px; border-top: 1px solid var(--line); }
+.mc-editor .m-foot { flex-wrap: wrap; }
+@media (max-width: 650px) {
+  .mc-editor .mc-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .mc-editor .mc-canvas { height: clamp(170px, 36vh, 300px); }
+  .mc-editor .mc-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mc-editor .mc-field { grid-template-columns: minmax(52px, 1fr) minmax(0, 1.2fr); }
+  .mc-editor .mc-actions { grid-column: 1 / -1; }
+}
+@media (pointer: coarse) {
+  .mc-editor .mc-navigation button, .mc-editor .mc-actions button { min-height: 42px; min-width: 42px; }
+}

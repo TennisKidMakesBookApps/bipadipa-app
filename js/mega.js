@@ -78,6 +78,12 @@ const Mega = {
     return frame ? this._idx.get(frame.id) ?? -1 : -1;
   },
   idOf(i) { return Doc.p.frames[i] && Doc.p.frames[i].id; },
+  // Peg keys, camera keys and timing notes can occupy an intentionally blank frame.
+  hasTiming(frameId) {
+    const scene = Doc.p.settings.mega;
+    return !!(scene?.markers?.[frameId] || scene?.camera?.keys?.[frameId] ||
+      Doc.p.layers.some((layer) => layer.peg?.keys?.[frameId]));
+  },
   /* The keys of a track in frame order: [{ i, k }] */
   keyList(track) {
     if (!track || !track.keys) return [];
@@ -86,7 +92,8 @@ const Mega = {
     for (const id in track.keys) { const i = this._idx.get(id); if (i !== undefined) out.push({ i, k: track.keys[id] }); }
     return out.sort((a, b) => a.i - b.i);
   },
-  /* A track's value at frame index fi (blended between its keys with the first key's ease). */
+  /* A key's outgoing timing applies to every channel unless the function editor sets that channel's own curve. */
+  easeFor(key, channel) { return key.channelEase?.[channel] || key.e || 'smooth'; },
   valueAt(track, fi, base) {
     const list = this.keyList(track);
     if (!list.length) return { ...base };
@@ -94,9 +101,11 @@ const Mega = {
     for (const q of list) { if (q.i <= fi) a = q; else { b = q; break; } }
     if (!a) return { ...base, ...b.k };
     if (!b) return { ...base, ...a.k };
-    const t = Ease.at(a.k.e || 'smooth', (fi - a.i) / (b.i - a.i)), out = { ...base };
+    const progress = (fi - a.i) / (b.i - a.i), sharedEase = a.k.e || 'smooth';
+    const sharedTime = Ease.at(sharedEase, progress), out = { ...base };
     for (const key of Object.keys(base)) {
       const va = a.k[key] ?? base[key], vb = b.k[key] ?? base[key];
+      const ease = this.easeFor(a.k, key), t = ease === sharedEase ? sharedTime : Ease.at(ease, progress);
       out[key] = typeof va === 'number' ? va + (vb - va) * t : va;
     }
     return out;
@@ -173,7 +182,7 @@ const Mega = {
     Doc.change(label, () => {
       const peg = t.peg ? { ...t.peg, keys: { ...t.peg.keys } } : this.newPeg(t, fi);
       const old = peg.keys[id];
-      peg.keys[id] = { x: v.x, y: v.y, s: v.s, r: v.r, b: v.b, e: old ? old.e : 'smooth' };
+      peg.keys[id] = { e: 'smooth', ...old, x: v.x, y: v.y, s: v.s, r: v.r, b: v.b };
       t.peg = peg;
     });
   },
@@ -202,7 +211,7 @@ const Mega = {
     Doc.change('Move camera', () => {
       const mega = { ...(s.mega || {}) }, cam = mega.camera ? { ...mega.camera, keys: { ...mega.camera.keys } } : { keys: {} };
       const old = cam.keys[id];
-      cam.keys[id] = { x: v.x, y: v.y, z: v.z, r: v.r, e: old ? old.e : 'smooth' };
+      cam.keys[id] = { e: 'smooth', ...old, x: v.x, y: v.y, z: v.z, r: v.r };
       mega.camera = cam; s.mega = mega;
     });
   },

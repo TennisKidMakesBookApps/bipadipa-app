@@ -279,6 +279,16 @@ const Prefs = {
     try {
       const s = JSON.parse(localStorage.getItem(this.KEY) || 'null');
       if (s) mergeInto(this.d, s);
+        if (s?.workspace === 'mega') {
+          this.d.workspace = 'mega';
+          if (['move', 'look', 'draw', 'scene'].includes(s.megaTab)) this.d.megaTab = s.megaTab;
+          for (const key of ['megaPanel', 'camView', 'lightTable']) {
+            if (typeof s[key] === 'boolean') this.d[key] = s[key];
+          }
+          for (const key of ['megaWidth', 'megaHeight']) {
+            if (Number.isFinite(s[key])) this.d[key] = s[key];
+          }
+        }
     } catch (e) { console.warn('Preferences could not be read', e); }
     if (!this.d.penDoubled) { // a pen still at the old starting size gets the new one
       if (this.d.tools.brush.size === 6) this.d.tools.brush.size = 12;

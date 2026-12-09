@@ -221,6 +221,10 @@ const Editor = {
         frames: [], audio: { tracks: (meta.audio && meta.audio.tracks) || [], assets: {} },
         settings: mergeInto(Doc.defaultSettings(), meta.settings || {}),
       };
+        // Camera keys, markers and controllers use dynamic IDs outside the default settings schema.
+        if (meta.settings?.mega && typeof meta.settings.mega === 'object' && !Array.isArray(meta.settings.mega)) {
+          p.settings.mega = meta.settings.mega;
+        }
       if (p.bg.blob) { try { p.bg.image = await blobToCanvas(p.bg.blob); } catch (e) { console.warn(e); } }
       if (meta.ref && meta.ref.blob) { try { p.ref = { ...meta.ref, image: await blobToCanvas(meta.ref.blob) }; } catch (e) { console.warn('The reference photo could not be read', e); } }
       for (const l of p.layers) {

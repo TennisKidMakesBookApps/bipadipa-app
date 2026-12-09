@@ -224,8 +224,11 @@ const MegaPlus = {
   /* ---------- Xsheet ---------- */
   xsheet() {
     const p = Doc.p;
-    if (!p) return;
+    if (!p || !Mega.on()) return;
+    Player.stop();
+    if (Doc.active && !Tools.strokeActive) { Doc.compact(Doc.active); Doc.active = null; }
     const cols = p.layers.filter((l) => l.kind !== 'group' && !l.rig).reverse();
+    const selected = cols.includes(Doc.layer) ? Doc.layer : cols[0];
     const nums = new Map(); // layer id → Map(cell → number)
     for (const l of cols) {
       const m = new Map();
@@ -236,20 +239,43 @@ const MegaPlus = {
     const rows = p.frames.map((f, i) => h('tr', { class: i === Doc.fi ? 'on' : '' }, h('th', null, String(i + 1) + (f.hold > 1 ? ' ×' + f.hold : '')),
       ...cols.map((l) => {
         const c = f.cells[l.id], n = c && c.canvas ? nums.get(l.id).get(c) : null, same = n && i > 0 && p.frames[i - 1].cells[l.id] === c;
-        return h('td', { class: (n ? 'has' : '') + (same ? ' held' : ''), onclick: (e) => this.xsheetCell(e.currentTarget, i, l, nums.get(l.id), m) }, same ? '|' : n ? String(n) : '');
+        return h('td', { class: (n ? 'has' : '') + (same ? ' held' : ''), tabindex: i === Doc.fi && l === selected ? 0 : -1,
+          'aria-label': l.name + ', frame ' + (i + 1) + (n ? ', drawing ' + n : ', blank'),
+          onclick: (e) => this.xsheetCell(e.currentTarget, i, l, cols, nums, m) }, same ? '|' : n ? String(n) : '');
       })));
     const table = h('table', { class: 'mg-xs' }, h('thead', null, head), h('tbody', null, ...rows));
-    const m = UI.modal({ title: 'Xsheet', cls: 'mg-modal mg-xs-modal', body: h('div', null,
-      h('p', { class: 'mg-note' }, 'Frames go down, layers across. Each drawing has a number; | means the drawing above is still showing. Tap a box to go there, show another drawing in it, or clear it.'),
+    table.addEventListener('focusin', (e) => {
+      const cell = e.target.closest('td');
+      if (!cell) return;
+      const previous = table.querySelector('td[tabindex="0"]');
+      if (previous) previous.tabIndex = -1;
+      cell.tabIndex = 0;
+    });
+    table.addEventListener('keydown', (e) => {
+      const cell = e.target.closest('td');
+      if (!cell) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cell.click(); return; }
+      const direction = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[e.key];
+      if (!direction) return;
+      e.preventDefault();
+      const row = cell.parentElement.sectionRowIndex + direction[0], col = cell.cellIndex + direction[1];
+      if (col > 0) table.tBodies[0].rows[row]?.cells[col]?.focus();
+    });
+    const m = UI.modal({ title: 'Exposure sheet', cls: 'mg-modal mg-xs-modal', body: h('div', null,
+      h('div', { class: 'mg-exposure-tools' }, h('p', { class: 'mg-note' }, 'Each number is a drawing. A vertical line holds the drawing above. Tap a cell to edit it.'),
+        h('button', { class: 'btn', disabled: !cols.length, onclick: () => this.exposureEditor(m, cols, nums, Doc.layer, Doc.fi) }, icon('grid'), 'Time a range')),
       h('div', { class: 'mg-xs-wrap' }, table)), buttons: [{ label: 'Done', primary: true }] });
     const on = table.querySelector('tr.on');
     if (on) requestAnimationFrame(() => on.scrollIntoView({ block: 'center' }));
   },
-  xsheetCell(anchor, i, l, nums, modal) {
+  xsheetCell(anchor, i, l, cols, numbers, modal) {
+    const nums = numbers.get(l.id);
     const byNum = new Map([...nums].map(([c, n]) => [n, c]));
+    const locked = l.locked || Doc.ancestors(l).some((g) => g.locked);
     UI.menu(anchor, [
       { label: 'Go to frame ' + (i + 1), icon: 'target', onClick: () => { modal.close(); Doc.go(i, Doc.p.layers.indexOf(l)); } },
-      { label: 'Show drawing number…', icon: 'edit', disabled: !nums.size, onClick: async () => {
+      { label: 'Time a range from here', icon: 'grid', disabled: locked || !!Doc.riggedGroupOf(l), onClick: () => this.exposureEditor(modal, cols, numbers, l, i) },
+      { label: 'Show drawing number…', icon: 'edit', disabled: locked || !nums.size, onClick: async () => {
         const v = await UI.prompt(`Which drawing of ${l.name} on frame ${i + 1}? (1 to ${nums.size})`, '', 'Show it');
         const c = byNum.get(Math.round(+v));
         if (!c) { if (v) UI.toast('There is no drawing ' + v); return; }
@@ -261,8 +287,104 @@ const MegaPlus = {
         });
         modal.close(); this.xsheet();
       } },
-      { label: 'Clear', icon: 'trash', danger: true, onClick: () => { Doc.deleteDrawing(i, l); modal.close(); this.xsheet(); } },
+      { label: 'Clear', icon: 'trash', danger: true, disabled: locked, onClick: () => { Doc.deleteDrawing(i, l); modal.close(); this.xsheet(); } },
     ]);
+  },
+
+  exposureEditor(sheet, cols, numbers, selected, fi) {
+    const p = Doc.p;
+    if (!p || !Mega.on() || !cols.length) return;
+    const last = p.frames.length, max = last + 2000;
+    const field = (name, control) => h('label', { class: 'me-field' }, h('span', null, name), control);
+    const rowNumber = (name, value, limit) => h('input', { class: 'inp', type: 'number', inputmode: 'numeric', name, min: 1, max: limit, step: 1, value });
+    const layer = h('select', { class: 'inp', name: 'layer' }, cols.map((l) => h('option', { value: l.id }, l.name)));
+    const editable = (l) => l && !l.locked && l.kind !== 'group' && !l.rig && !Doc.riggedGroupOf(l) && !Doc.ancestors(l).some((g) => g.locked);
+    layer.value = (cols.includes(selected) ? selected : cols.find(editable) || cols[0]).id;
+    const mode = h('select', { class: 'inp', name: 'operation' },
+      h('option', { value: 'hold' }, 'Hold a drawing'), h('option', { value: 'cycle' }, 'Cycle a sequence'), h('option', { value: 'clear' }, 'Clear exposures'));
+    const src = rowNumber('source', fi + 1, last), srcEnd = rowNumber('sourceEnd', Math.min(fi + 2, last), last);
+    const start = rowNumber('first', fi + 1, last + 1), end = rowNumber('last', Math.min(fi + 4, last), max);
+    const step = h('select', { class: 'inp', name: 'spacing' }, [1, 2, 3, 4].map((v) => h('option', { value: v }, v === 1 ? '1 row' : v + ' rows')));
+    const sourceLabel = field('Drawing on frame', src), sourceEndLabel = field('Last source frame', srcEnd);
+    const spacingLabel = field('Show each source row for', step);
+    const sources = h('div', { class: 'me-fields' }, sourceLabel, sourceEndLabel, spacingLabel);
+    const preview = h('div', { class: 'me-preview', 'aria-hidden': 'true' });
+    const status = h('p', { class: 'mg-note me-status', role: 'status' });
+    const apply = h('button', { class: 'primary', type: 'submit' }, 'Apply');
+    const form = h('form', { class: 'mg-exposures', novalidate: true },
+      h('div', { class: 'me-fields' }, field('Layer', layer), field('Operation', mode)),
+      sources,
+      h('div', { class: 'me-fields' }, field('Write from frame', start), field('Through frame', end)),
+      status, preview, h('div', { class: 'me-actions' }, apply));
+    const m = UI.modal({ title: 'Time a range', cls: 'mg-modal', body: form, buttons: [] });
+    const read = () => {
+      const l = p.layers.find((item) => item.id === layer.value), op = mode.value;
+      if (Doc.p !== p || !Mega.on()) return { error: 'Open this sheet again in Mega Studio.' };
+      if (!editable(l)) return { error: 'Choose an unlocked drawing layer outside a character rig.' };
+      const first = start.valueAsNumber, through = end.valueAsNumber;
+      const inRange = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
+      const firstLimit = op === 'clear' ? last : last + 1, finalLimit = op === 'clear' ? last : max;
+      if (!inRange(first, 1, firstLimit)) return { error: 'Choose a starting frame from 1 to ' + firstLimit + '.' };
+      if (!inRange(through, first, finalLimit)) return { error: 'Choose an ending frame from ' + first + ' to ' + finalLimit + '.' };
+      let pattern = [null], stride = 1;
+      if (op !== 'clear') {
+        const a = src.valueAsNumber, b = op === 'cycle' ? srcEnd.valueAsNumber : a;
+        if (!inRange(a, 1, last) || !inRange(b, a, last)) return { error: 'Choose source frames in order between 1 and ' + last + '.' };
+        pattern = p.frames.slice(a - 1, b).map((f) => f.cells[l.id]?.canvas ? f.cells[l.id] : null);
+        if (!pattern.some(Boolean)) return { error: op === 'cycle' ? 'Choose a sequence that contains a drawing.' : 'Choose a source frame with a drawing.' };
+        if (op === 'cycle') stride = Number(step.value);
+      }
+      // Capture source exposures before replacing a destination that could overlap them.
+      const at = (offset) => pattern[Math.floor(offset / stride) % pattern.length];
+      return { l, op, first, through, at };
+    };
+    const refresh = () => {
+      const op = mode.value;
+      sources.hidden = op === 'clear';
+      sourceEndLabel.hidden = spacingLabel.hidden = op !== 'cycle';
+      sourceLabel.firstChild.textContent = op === 'cycle' ? 'First source frame' : 'Drawing on frame';
+      start.max = op === 'clear' ? last : last + 1;
+      end.max = op === 'clear' ? last : max;
+      const plan = read();
+      preview.replaceChildren();
+      apply.disabled = !!plan.error;
+      if (plan.error) { status.textContent = plan.error; return; }
+      const { first, through, l, at } = plan, n = through - first + 1, extra = Math.max(0, through - last);
+      status.textContent = n + (n === 1 ? ' row' : ' rows') + ' on ' + l.name + (extra ? ' · adds ' + extra + (extra === 1 ? ' frame' : ' frames') + ' to the scene' : '') + '.';
+      const nums = numbers.get(l.id);
+      for (let i = 0; i < Math.min(n, 8); i++) {
+        const c = at(i), swatch = h('canvas', { width: 52, height: 40 });
+        if (c) {
+          const scale = Math.min(48 / c.canvas.width, 36 / c.canvas.height), w = c.canvas.width * scale, ht = c.canvas.height * scale;
+          swatch.getContext('2d').drawImage(c.canvas, (52 - w) / 2, (40 - ht) / 2, w, ht);
+        }
+        preview.append(h('div', { class: 'me-cell', title: 'Frame ' + (first + i) + (c ? ', source drawing ' + nums.get(c) : ', blank') },
+          h('small', null, String(first + i)), swatch, h('b', null, c ? '#' + nums.get(c) : 'Blank')));
+      }
+      if (n > 8) preview.append(h('span', { class: 'me-more' }, '+' + (n - 8)));
+    };
+    form.addEventListener('input', refresh);
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const plan = read();
+      if (plan.error) { refresh(); return; }
+      const { l, op, first, through, at } = plan;
+      const edits = [];
+      for (let i = first - 1; i < through; i++) {
+        const cell = at(i - first + 1);
+        if ((p.frames[i]?.cells[l.id] || null) !== cell) edits.push([i, cell]);
+      }
+      if (edits.length || through > last) Doc.change({ hold: 'Hold exposure', cycle: 'Cycle exposures', clear: 'Clear exposures' }[op], () => {
+        while (p.frames.length < through) p.frames.push(Doc.newFrame());
+        for (const [i, cell] of edits) {
+          const frame = p.frames[i];
+          if (cell) frame.cells[l.id] = cell; else delete frame.cells[l.id];
+          frame.v++;
+        }
+      });
+      m.close(); sheet.close(); this.xsheet();
+    });
+    refresh();
   },
 
   /* ---------- master controllers ---------- */
@@ -349,7 +471,7 @@ const MegaPlus = {
         const moved = o.x || o.y || o.s !== 1 || o.r || o.b;
         if (!moved && !l.peg) continue;
         const peg = l.peg ? { ...l.peg, keys: { ...l.peg.keys } } : Mega.newPeg(l, Doc.fi);
-        peg.keys[fid] = { ...o, e: (peg.keys[fid] && peg.keys[fid].e) || 'smooth' };
+        peg.keys[fid] = { ...peg.keys[fid], ...o, e: peg.keys[fid]?.e || 'smooth' };
         l.peg = peg;
       }
     });

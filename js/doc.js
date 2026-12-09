@@ -166,7 +166,10 @@ const Doc = {
     const p = this.p;
     if (!p || p.frames.length < 2 || (typeof Player !== 'undefined' && Player.playing) || Tools.strokeActive) return 0;
     let last = p.frames.length - 1;
-    while (last > 0 && !this.hasContent(p.frames[last])) last--;
+    while (last > 0 && !this.hasContent(p.frames[last])) {
+      if (Mega.hasTiming(p.frames[last].id)) break;
+      last--;
+    }
     const keep = Math.max(last, this.fi), n = p.frames.length - 1 - keep;
     if (n <= 0) return 0;
     p.frames.length = keep + 1;
