@@ -2,7 +2,18 @@
    BipaDipa.exe or the iPad shell. Network first, so updates show at once when online; the saved copy is used
    when there is no connection. Drawings are not here: they live in IndexedDB on the device. */
 const CACHE = 'bipadipa-app';
-self.addEventListener('install', () => self.skipWaiting());
+// Save the whole app on the very first visit (the page loads before this worker runs, so nothing else would be
+// kept until the second visit): read index.html and keep every local script, stylesheet and icon it names.
+self.addEventListener('install', (e) => e.waitUntil((async () => {
+  const c = await caches.open(CACHE);
+  const page = await fetch('./index.html', { cache: 'no-cache' });
+  const html = await page.clone().text();
+  await c.put('./index.html', page.clone());
+  await c.put('./', page);
+  const urls = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]).filter((u) => !/^[a-z]+:|^\/\//i.test(u));
+  await Promise.all([...new Set(urls)].map((u) => fetch(u, { cache: 'no-cache' }).then((r) => r.ok && c.put(u, r)).catch(() => {})));
+  await self.skipWaiting();
+})()));
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', (e) => {
   const req = e.request;
