@@ -6,13 +6,15 @@ const ONION_NEXT = '#ff3b3b';
 const Render = {
   onionCache: new Map(),
 
-  drawBg(ctx, transparent = false) {
+  drawBg(ctx, transparent = false, cam = null) {
     const p = Doc.p;
     if (transparent) return;
     if (!p.bg.transparent) { ctx.fillStyle = p.bg.color; ctx.fillRect(0, 0, p.width, p.height); }
     if (p.bg.image) {
       const r = fitRect(p.bg.image.width, p.bg.image.height, p.width, p.height, p.bg.fit);
+      if (cam) { const M = Mega.camMatrix(cam); ctx.save(); ctx.transform(M.a, M.b, M.c, M.d, M.e, M.f); }
       ctx.drawImage(p.bg.image, r.x, r.y, r.w, r.h);
+      if (cam) ctx.restore();
     }
   },
   drawCell(ctx, cell) {
@@ -23,23 +25,39 @@ const Render = {
   /* Groups: a group draws nothing itself unless it is a rigged character (then it draws all its parts, posed).
      Layers inside groups (at any depth) take their groups' visibility and opacity. only: just this layer, or
      this group with everything in it. */
-  drawLayers(ctx, frame, live = null, only = null) {
+  /* opts (Mega Studio): { cam: true = through the camera, fade: light table (other rows faded), fi: frame index } */
+  drawLayers(ctx, frame, live = null, only = null, opts = {}) {
+    const fi = opts.fi ?? Mega.index(frame), cam = opts.cam ? (typeof opts.cam === 'object' ? opts.cam : Mega.camAt(fi)) : null;
+    const row = opts.fade ? Doc.closedRowOf(Doc.layer) || Doc.layer : null;
     for (const l of Doc.p.layers) {
       const anc = l.parent ? Doc.ancestors(l) : [];
       const shown = only ? l === only || anc.includes(only) : l.visible && anc.every((g) => g.visible);
       if (!shown) continue;
       const drawnByRig = anc.some((g) => g.rig && !Rig.flat(g));
-      ctx.globalAlpha = l.opacity * anc.reduce((a, g) => a * g.opacity, 1);
+      ctx.globalAlpha = l.opacity * anc.reduce((a, g) => a * g.opacity, 1) * (row && l !== row && !Doc.isUnder(l, row) ? 0.3 : 1);
       ctx.globalCompositeOperation = l.blend || 'source-over';
       if (l.kind === 'group') {
-        if (l.rig && !drawnByRig && !Rig.flat(l)) Rig.draw(ctx, l, frame);
+        if (l.rig && !drawnByRig && !Rig.flat(l)) {
+          const M = Mega.matrix(l, fi, cam);
+          if (M) { ctx.save(); ctx.transform(M.a, M.b, M.c, M.d, M.e, M.f); }
+          Rig.draw(ctx, l, frame);
+          if (M) ctx.restore();
+        }
         continue;
       }
       if (drawnByRig && only !== l) continue; // its character draws it
       const lc = live && (live.map ? live.map.get(l) : live.layer === l ? live.canvas : null);
-      if (lc) ctx.drawImage(lc, 0, 0);
-      else if (l.rig) Rig.draw(ctx, l, frame);
-      else this.drawCell(ctx, Doc.riggedGroupOf(l) ? Doc.shownCell(frame, l) : frame.cells[l.id]);
+      const draw = (c) => {
+        if (lc) c.drawImage(lc, 0, 0);
+        else if (l.rig) Rig.draw(c, l, frame);
+        else this.drawCell(c, Doc.riggedGroupOf(l) ? Doc.shownCell(frame, l) : frame.cells[l.id]);
+      };
+      // Mega Studio: moved by pegs / the camera, effects, particles, bending
+      const M = Mega.matrix(l, fi, cam);
+      if (M) { ctx.save(); ctx.transform(M.a, M.b, M.c, M.d, M.e, M.f); }
+      if (MegaFx.special(l, fi)) MegaFx.drawLayer(ctx, l, frame, fi, draw, { cam });
+      else draw(ctx);
+      if (M) ctx.restore();
     }
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
@@ -55,8 +73,10 @@ const Render = {
     x.setTransform(c.width / p.width, 0, 0, c.height / p.height, 0, 0);
     x.imageSmoothingEnabled = !this.crisp(c.width / p.width);
     x.imageSmoothingQuality = 'high';
-    this.drawBg(x, transparent);
-    this.drawLayers(x, frame);
+    // through the camera (Mega Studio), when it has keys
+    const cam = Mega.camAt(Mega.index(frame));
+    this.drawBg(x, transparent, cam);
+    this.drawLayers(x, frame, null, null, { cam });
     x.setTransform(1, 0, 0, 1, 0, 0);
     return c;
   },
@@ -138,7 +158,10 @@ const Render = {
       const j = fi + dir * k;
       if (j < 0 || j >= n) return;
       ctx.globalAlpha = o.opacity * (1 - (k - 1) / total);
+      const t = MegaFx.trace; // shift and trace: the onion skin moved somewhere else
+      if (t) { const M = MegaFx.traceMatrix(t); ctx.save(); ctx.transform(M.a, M.b, M.c, M.d, M.e, M.f); }
       ctx.drawImage(this.onion(p.frames[j], o.tint ? color : null, o.layerOnly), 0, 0);
+      if (t) ctx.restore();
     };
     for (let k = o.before; k >= 1; k--) pass(k, o.before, ONION_PREV, -1);
     for (let k = o.after; k >= 1; k--) pass(k, o.after, ONION_NEXT, 1);

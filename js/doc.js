@@ -387,6 +387,7 @@ const Doc = {
       layers: p.layers.slice(), props: p.layers.map((l) => ({ ...l, rig: l.rig ? Rig.clone(l.rig) : undefined })),
       frames: p.frames.map((f) => [f, { ...f.cells }, f.hold, { ...(f.once || {}) }]),
       audio: JSON.stringify(p.audio.tracks), fi: this.fi, li: this.li,
+      mega: p.settings.mega || null, // Mega Studio: camera, palette, controllers (replaced, never changed in place)
     };
   },
   restore(s) {
@@ -399,6 +400,7 @@ const Doc = {
       Object.assign(l, s.props[i], { rig: s.props[i].rig ? Rig.clone(s.props[i].rig) : undefined });
     });    p.frames = s.frames.map(([f, cells, hold, once]) => { f.cells = { ...cells }; f.hold = hold; f.once = { ...once }; f.v++; return f; });
     p.audio.tracks = JSON.parse(s.audio);
+    if (s.mega) p.settings.mega = s.mega; else delete p.settings.mega;
     this.fi = clamp(s.fi, 0, p.frames.length - 1);
     this.li = clamp(s.li, 0, p.layers.length - 1);
     if (resized) Stage.setupDoc();

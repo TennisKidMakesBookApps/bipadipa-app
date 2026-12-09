@@ -191,12 +191,13 @@ const Stage = {
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     c.clearRect(0, 0, p.width, p.height);
-    Render.drawBg(c);
+    const cam = Mega.stageCam(); // Mega Studio: playing (or "look through the camera") shows what the camera sees
+    Render.drawBg(c, false, cam);
     Reference.drawTrace(c, false); // a reference photo to trace (stage only, never exported)
     const o = p.settings.onion, onion = o.on && !Player.playing;
     if (onion && !o.above) Render.drawOnion(c);
     Rig.onStage = true; // a character being set up shows its rest pose here (never in exports)
-    try { Render.drawLayers(c, Doc.frame, this.buildLive()); } finally { Rig.onStage = false; }
+    try { Render.drawLayers(c, Doc.frame, this.buildLive(), null, { cam, fade: !!Prefs.d.lightTable && Mega.on() && !Player.playing }); } finally { Rig.onStage = false; }
     Reference.drawTrace(c, true);
     if (onion && o.above) Render.drawOnion(c);
 
@@ -262,6 +263,15 @@ const Stage = {
       o.setLineDash([]);
     }
     o.setTransform(d, 0, 0, d, 0, 0);
+    // Mega Studio: where the camera is (a thin frame), when it has keys
+    if (Mega.on() && Tools.id !== 'camera' && !Player.playing && !Prefs.d.camView) {
+      const cv = Mega.camAt(Doc.fi);
+      if (cv) {
+        const s = Mega.camCorners(cv).map((q) => this.toScreen(q.x, q.y));
+        o.save(); o.lineWidth = 1.5; o.setLineDash([8, 6]); o.strokeStyle = 'rgba(125,211,252,.9)';
+        o.beginPath(); s.forEach((q, i) => (i ? o.lineTo(q.x, q.y) : o.moveTo(q.x, q.y))); o.closePath(); o.stroke(); o.restore();
+      }
+    }
     if (Tools.id !== 'ruler' && Ruler.isOn()) Ruler.overlay(o, false);
     Tools.drawOverlay(o);
     Selection.drawOverlay(o);
@@ -291,7 +301,10 @@ const Stage = {
     return e.type === 'pointerdown' ? 0.3 : this.penPressure || 0.3;
   },
   evt(e, base) {
-    const sx = e.clientX - this.rect.left, sy = e.clientY - this.rect.top, d = this.toDoc(sx, sy);
+    const sx = e.clientX - this.rect.left, sy = e.clientY - this.rect.top;
+    let d = this.toDoc(sx, sy);
+    // a layer moved by Mega Studio (pegs, camera view): drawing tools work in its own pixels, where you see it
+    if (!(Tools.cur && Tools.cur.docSpace)) d = Mega.toLayer(d.x, d.y);
     return { x: d.x, y: d.y, sx, sy, pressure: this.pressure(e), type: e.pointerType, shift: base.shiftKey, alt: base.altKey, ctrl: base.ctrlKey || base.metaKey };
   },
   touches() { return [...this.pointers.values()].filter((p) => p.type === 'touch'); },

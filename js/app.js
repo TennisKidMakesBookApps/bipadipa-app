@@ -122,9 +122,11 @@ const Editor = {
     $('#btn-export').onclick = () => Exporter.open();
     // Studio (the frames and layers at the bottom are shown) or Painting (hidden: just the drawing). The button says
     // which one you are in; tap it to switch.
-    this.studioBtn = h('button', { class: 'chip', id: 'btn-studio', onclick: () => this.setPainting(!Prefs.d.painting) }, h('span'), h('span', { class: 'lb-t' }));
+    // Mega Studio (2026-12-09) is the third choice: the button opens Painting / Studio / Mega Studio (mega.js).
+    this.studioBtn = h('button', { class: 'chip', id: 'btn-studio', onclick: (e) => Mega.workspaceMenu(e.currentTarget) }, h('span'), h('span', { class: 'lb-t' }));
     $('#btn-export').before(this.studioBtn);
-    this.setPainting(!!Prefs.d.painting, false);
+    Mega.init();
+    Mega.setWorkspace(Mega.ws());
     Bus.on('tool', () => { this.toggleOptions(false); this.refreshTool(); });
     Bus.on('color', (c) => this.updateSwatch(c));
     Bus.on('history', () => { $('#btn-undo').disabled = !History.undos.length; $('#btn-redo').disabled = !History.redos.length; });
@@ -186,9 +188,10 @@ const Editor = {
     $('#editor').classList.toggle('painting', on);
     MiniBar.render();
     const b = this.studioBtn;
-    b.firstChild.replaceChildren(icon(on ? 'brush' : 'frames'));
-    b.lastChild.textContent = on ? 'Painting' : 'Studio';
-    b.title = on ? 'Painting: just the drawing. Tap for Studio (frames and layers at the bottom)' : 'Studio: frames and layers at the bottom. Tap for Painting (just the drawing)';
+    const mega = !on && Prefs.d.workspace === 'mega';
+    b.firstChild.replaceChildren(icon(on ? 'brush' : mega ? 'sparkles' : 'frames'));
+    b.lastChild.textContent = on ? 'Painting' : mega ? 'Mega Studio' : 'Studio';
+    b.title = (on ? 'Painting: just the drawing' : mega ? 'Mega Studio: camera, moves, effects and more' : 'Studio: frames and layers at the bottom') + '. Tap to pick Painting, Studio or Mega Studio';
     b.setAttribute('aria-label', b.title);
     b.classList.toggle('on', !on);
   },
@@ -533,7 +536,7 @@ const OptionsBar = {
         el.append(select('Sample', [['all', 'All layers'], ['layer', 'This layer']], s.sample, (v) => set('sample', v)));
       }
       if (s.mode === 'bucket' || s.mode === 'wand') el.append(slider('Tolerance', 'tolerance', 0, 100, percent));
-      if (s.mode === 'bucket') el.append(slider('Close gaps', 'gap', 0, 12, pixels), slider('Grow', 'expand', 0, 4, pixels));
+      if (s.mode === 'bucket') el.append(slider('Close gaps', 'gap', 0, 30, pixels), slider('Grow', 'expand', 0, 4, pixels));
       if (!filling) {
         el.append(select('Moving it', [['lift', 'Lift it out (it comes loose)'], ['connect', 'Keep lines connected (new lines join it up)']], s.connect ? 'connect' : 'lift', (v) => Selection.setConnect(v === 'connect')));
         const paste = button('Paste', 'paste', () => { Editor.toggleOptions(false); Selection.paste(); });

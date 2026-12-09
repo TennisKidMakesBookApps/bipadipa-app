@@ -380,10 +380,10 @@ const Selection = {
   handles() {
     const f = this.f, out = [];
     for (const [u, v] of [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]) {
-      const w = this.local(f, u, v), s = Stage.toScreen(w.x, w.y);
+      const w0 = this.local(f, u, v), w = Mega.fromLayer(w0.x, w0.y), s = Stage.toScreen(w.x, w.y); // a moved layer (Mega Studio)
       out.push({ u, v, x: s.x, y: s.y });
     }
-    const top = out[1], c = Stage.toScreen(f.cx, f.cy);
+    const c0 = Mega.fromLayer(f.cx, f.cy), top = out[1], c = Stage.toScreen(c0.x, c0.y);
     let dx = top.x - c.x, dy = top.y - c.y;
     const L = Math.hypot(dx, dy);
     if (L < 1) { dx = 0; dy = -1; } else { dx /= L; dy /= L; }
