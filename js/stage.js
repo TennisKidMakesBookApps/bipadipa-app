@@ -101,7 +101,9 @@ const Stage = {
     const bw = p.width * c + p.height * s, bh = p.width * s + p.height * c;
     // wide screens: edge to edge, as big as the drawing area allows (Luke, 2026-12-06, like FlipaClip; the tool bars
     // float over its edges and can be dragged away). Phones keep a small margin.
-    const wide = innerWidth > 600, padX = wide ? 0 : 24, padY = wide ? 0 : 24;
+    // Mega Studio: the drawing fits between the tool columns, with room above for the camera's turn knob
+    const wide = innerWidth > 600, mega = wide && Mega.on();
+    const padX = mega ? 70 : wide ? 0 : 24, padY = mega ? 30 : wide ? 0 : 24;
     return clamp(Math.min((this.w - 2 * padX) / bw, (this.h - 2 * padY) / bh), 0.05, 40);
   },
   /* Is every corner of the drawing inside the drawing area? */

@@ -113,13 +113,10 @@ const MegaPlus = {
     if (!cell) return;
     Doc.change(label, () => { Doc.p.frames[i].cells[l.id] = Doc.cloneCell(cell); Doc.p.frames[i].v++; });
   },
-  swapsPopover(anchor) {
-    const l = Doc.layer;
-    if (!l || l.kind === 'group' || l.rig) { UI.toast('Pick a drawing layer (open a group and pick one of its layers)'); return; }
-    const body = h('div', { class: 'mg-pop mg-swaps' }, h('div', { class: 'section-t' }, 'Drawings of ' + l.name),
-      h('p', { class: 'mg-note' }, 'Keep drawings (mouths, hands, eyes…) and tap one to put it on this frame.'));
+  /* The Mega panel's Drawings tab: this layer's kept drawings; tap one to put it on this frame. */
+  swapsBody(l) {
     const grid = h('div', { class: 'mg-swapgrid' });
-    const fill = () => {
+    {
       grid.replaceChildren(...(l.swaps || []).map((sw) => {
         const th = h('canvas', { width: 96, height: 72, class: 'checker' });
         this.swapCell(sw).then((c) => {
@@ -127,17 +124,15 @@ const MegaPlus = {
           const x = th.getContext('2d'), b = { x: c.x, y: c.y, w: c.canvas.width, h: c.canvas.height }, k = Math.min(88 / b.w, 64 / b.h, 1);
           x.drawImage(c.canvas, 48 - b.w * k / 2, 36 - b.h * k / 2, b.w * k, b.h * k);
         });
-        const del = h('button', { class: 'mg-x', title: 'Remove from the list', onclick: (e) => { e.stopPropagation(); Doc.change('Remove drawing', () => { l.swaps = l.swaps.filter((s) => s !== sw); }); fill(); } }, icon('close'));
+        const del = h('button', { class: 'mg-x', title: 'Remove from the list', onclick: (e) => { e.stopPropagation(); Doc.change('Remove drawing', () => { l.swaps = l.swaps.filter((s) => s !== sw); }); } }, icon('close'));
         return h('button', { class: 'mg-swap', title: 'Put "' + sw.name + '" on frame ' + (Doc.fi + 1), onclick: () => this.putSwap(l, Doc.fi, sw) }, th, h('span', null, sw.name), del);
       }), h('button', { class: 'mg-swap mg-swap-add', onclick: async () => {
         const name = await UI.prompt('Name this drawing (for lip-sync: A, B, C, D, E, F or X)', 'Drawing ' + ((l.swaps || []).length + 1), 'Keep');
         if (name == null) return;
-        if (this.keepSwap(l, Doc.fi, name.trim())) this.swapsPopover(anchor);
+        this.keepSwap(l, Doc.fi, name.trim());
       } }, icon('plus'), h('span', null, 'Keep this frame\'s drawing')));
-    };
-    fill();
-    body.append(grid);
-    UI.popover(anchor, body);
+    }
+    return grid;
   },
 
   /* ---------- lip-sync ---------- */
@@ -273,9 +268,10 @@ const MegaPlus = {
   /* ---------- master controllers ---------- */
   ctrlList() { return (Doc.p.settings.mega && Doc.p.settings.mega.controllers) || []; },
   setCtrls(list, label) { Doc.change(label, () => { const s = Doc.p.settings; s.mega = { ...(s.mega || {}), controllers: list }; }); },
-  controllers(anchor) {
+  /* The Mega panel's Move tab: master controllers (one slider for a whole character). */
+  controllersBody() {
     const p = Doc.p, g = Mega.target();
-    const body = h('div', { class: 'mg-pop mg-ctrl' }, h('div', { class: 'section-t' }, 'Master controllers'));
+    const body = h('div', { class: 'mg-col mg-ctrl' });
     const list = this.ctrlList();
     if (!list.length) body.append(h('p', { class: 'mg-note' }, 'A controller is one slider that changes a whole character: its drawings and its moves. Pose the character, save the pose, make the next pose, save it… then slide between them on any frame.'));
     for (const c of list) {
@@ -288,8 +284,8 @@ const MegaPlus = {
       inp.addEventListener('change', () => this.applyCtrl(c, +inp.value));
       body.append(h('div', { class: 'mg-ctrl-box' }, h('b', null, c.name + ' (' + grp.name + ')'), h('label', { class: 'sl' }, inp, out),
         h('div', { class: 'mg-row' },
-          h('button', { class: 'btn small', onclick: async () => { const nm = await UI.prompt('Name this pose', 'Pose ' + (n + 1), 'Save'); if (nm != null) { this.savePose(c, grp, nm.trim() || 'Pose ' + (n + 1)); UI.closeFloat(); } } }, icon('plus'), 'Save this frame as a pose'),
-          h('button', { class: 'btn small danger', onclick: () => { this.setCtrls(this.ctrlList().filter((x) => x.id !== c.id), 'Remove controller'); UI.closeFloat(); } }, icon('trash')))));
+          h('button', { class: 'btn small', onclick: async () => { const nm = await UI.prompt('Name this pose', 'Pose ' + (n + 1), 'Save'); if (nm != null) this.savePose(c, grp, nm.trim() || 'Pose ' + (n + 1)); } }, icon('plus'), 'Save this frame as a pose'),
+          h('button', { class: 'btn small danger', title: 'Remove this controller', onclick: () => this.setCtrls(this.ctrlList().filter((x) => x.id !== c.id), 'Remove controller') }, icon('trash')))));
     }
     body.append(h('button', { class: 'btn', disabled: !g, onclick: async () => {
       const grp = g && (g.kind === 'group' ? g : Doc.groupOf(g) || g);
@@ -298,10 +294,9 @@ const MegaPlus = {
       const c = { id: uid(), name: nm.trim() || 'Controller', groupId: grp.id, poses: [] };
       this.setCtrls([...this.ctrlList(), c], 'New controller');
       this.savePose(this.ctrlList().find((x) => x.id === c.id), grp, 'Pose 1');
-      UI.closeFloat();
       UI.toast('Saved Pose 1 from this frame. Change the character, then save the next pose.', 4000);
     } }, icon('dial'), g ? `New controller for "${(g.kind === 'group' ? g : Doc.groupOf(g) || g).name}"` : 'Pick a character first'));
-    UI.popover(anchor, body);
+    return body;
   },
   /* the character as it is on this frame: each layer's drawing (kept as a swap) and its move */
   savePose(c, grp, name) {

@@ -1,7 +1,7 @@
 'use strict';
 /* Mega Studio (Luke, 2026-12-09: "a third part ... drawing studio and mega studio", with what Toon Boom Harmony has).
    The top bar's workspace button picks Painting / Studio / Mega Studio (Prefs.d.workspace). Mega Studio is Studio plus
-   the Mega bar (#megabar, top of the drawing) with the big-studio tools. What they make is part of the animation, so
+   the Mega tools in the tool column and the Mega panel on the right (megapanel.js). What they make is part of the animation, so
    it plays and exports in every workspace; only the buttons live in Mega Studio.
 
    This file: the workspace, the Mega bar, ease curves, pegs (move / turn / size / bend a layer or a closed group over
@@ -50,7 +50,9 @@ const Mega = {
     Editor.setPainting(ws === 'painting');
     $('#editor').classList.toggle('mega', ws === 'mega');
     if (ws !== 'mega' && Tools.defs[Tools.id] && Tools.defs[Tools.id].mega) Tools.set('brush');
-    this.renderBar();
+    MegaPanel.sync();
+    if (Doc.p) Timeline.rebuild(); // the key marks on the frames show in Mega Studio only
+    if (Doc.p && Stage.autoFit) Stage.fit(); // Mega Studio fits the drawing between the tool columns
     Stage.dirty();
   },
   workspaceMenu(anchor) {
@@ -62,60 +64,8 @@ const Mega = {
     ]);
   },
 
-  /* ---------- the Mega bar ---------- */
-  init() {
-    this.bar = h('div', { id: 'megabar', class: 'hidden', role: 'toolbar', 'aria-label': 'Mega Studio' });
-    $('#stage').append(this.bar);
-    UI.dragScroll(this.bar, { y: false });
-    for (const ev of ['tool', 'layer', 'structure', 'frame']) Bus.on(ev, () => this.syncBar());
-    Bus.on('project', () => this.renderBar());
-    this.renderBar();
-  },
-  BUTTONS: [
-    ['peg', 'Move', 'move', 'Move, turn, size or bend this layer over time (a key is made on this frame)'],
-    ['camera', 'Camera', 'camera', 'Move, zoom or turn the camera over time'],
-    ['curves', 'Curves', 'curve', 'How the move speeds up and slows down from this key to the next'],
-    ['depth', 'Depth', 'depth', 'How far away this layer is (far layers move less with the camera)'],
-    ['fx', 'Effects', 'sparkles', 'Glow, blur, shadow, light and shade, gradient, mask'],
-    ['particles', 'Particles', 'rain', 'Rain, snow, sparks, bubbles, leaves'],
-    ['light', 'Light table', 'bulb', 'Fade the other layers while you draw'],
-    ['trace', 'Trace', 'onion', 'Shift and trace: drag the onion skin to trace it somewhere else'],
-    ['colours', 'Colours', 'palette', 'Linked colours: change a colour everywhere at once'],
-    ['swaps', 'Swaps', 'duplicate', 'Drawing swaps: keep drawings (mouths, hands...) and put them on any frame'],
-    ['lipsync', 'Lip-sync', 'mouth', 'Pick the mouth for every frame from a sound'],
-    ['xsheet', 'Xsheet', 'grid', 'Every drawing on every frame in a table'],
-    ['controls', 'Controls', 'dial', 'Master controllers: one slider changes a whole character'],
-  ],
-  renderBar() {
-    if (!this.bar) return;
-    const on = this.on() && !!Doc.p;
-    this.bar.classList.toggle('hidden', !on);
-    if (!on) return;
-    this.bar.replaceChildren(...this.BUTTONS.map(([id, label, ic, title]) => {
-      const b = h('button', { class: 'mb-btn', dataset: { mega: id }, title, onclick: (e) => this.press(id, e.currentTarget) }, icon(ic), h('span', null, label));
-      return b;
-    }));
-    this.syncBar();
-  },
-  syncBar() {
-    if (!this.bar || this.bar.classList.contains('hidden')) return;
-    for (const b of this.bar.children) {
-      const id = b.dataset.mega;
-      const lit = id === Tools.id || (id === 'light' && Prefs.d.lightTable) || (id === 'trace' && Tools.id === 'trace');
-      b.classList.toggle('on', !!lit);
-    }
-  },
-  press(id, anchor) {
-    Player.stop();
-    if (id === 'trace' && Tools.id === 'trace') { MegaFx.trace = null; Render.onionCache.clear(); Stage.dirty(); }
-    if (id === 'peg' || id === 'camera' || id === 'trace') { if (Tools.id === id) Tools.set(Tools.prev && Tools.prev !== id ? Tools.prev : 'brush'); else Tools.set(id); this.syncBar(); return; }
-    if (id === 'curves') return this.curvesPopover(anchor);
-    if (id === 'depth') return this.depthPopover(anchor);
-    if (id === 'light') { Prefs.d.lightTable = !Prefs.d.lightTable; Prefs.save(); this.syncBar(); Stage.dirty(); UI.toast(Prefs.d.lightTable ? 'Light table on: the other layers are faded while you draw' : 'Light table off', 1800); return; }
-    const fn = { fx: () => MegaFx.effectsPopover(anchor), particles: () => MegaFx.particlesPopover(anchor), colours: () => MegaPlus.colours(),
-      swaps: () => MegaPlus.swapsPopover(anchor), lipsync: () => MegaPlus.lipSync(), xsheet: () => MegaPlus.xsheet(), controls: () => MegaPlus.controllers(anchor) }[id];
-    if (fn) fn();
-  },
+  /* The Mega panel (megapanel.js) and the Move / Camera / Trace buttons on the left are made there. */
+  init() { MegaPanel.init(); },
 
   /* ---------- keys over time ---------- */
   /* frame id → index (rebuilt when the frames change) */
@@ -282,20 +232,16 @@ const Mega = {
       }
     });
   },
-  curvesPopover(anchor) {
-    const ct = this.curTrack();
-    if (!ct) return;
+  /* The speed curve from the key on (or before) this frame to the next key (the Mega panel). */
+  curveBody(ct) {
     const list = this.keyList(ct.track);
     let at = null;
     for (const q of list) if (q.i <= Doc.fi) at = q;
-    const body = h('div', { class: 'mg-pop' }, h('div', { class: 'section-t' }, ct.name + (Tools.id === 'camera' ? '' : ': moves')));
-    if (!list.length) {
-      body.append(h('p', { class: 'mg-note' }, Tools.id === 'camera' ? 'The camera has no keys yet. Pick Camera and drag the camera box on a frame.' : 'No moves yet. Pick Move and drag the layer on a frame: that makes a key. Make another key on a later frame, and the frames between are filled in.'));
-      UI.popover(anchor, body); return;
-    }
+    if (list.length < 2) return h('p', { class: 'mg-note' }, 'Make two keys (on two frames) to choose how it speeds up and slows down between them.');
     if (!at) at = list[0];
-    const next = list.find((q) => q.i > at.i);
-    body.append(h('p', { class: 'mg-note' }, next ? `From the key on frame ${at.i + 1} to frame ${next.i + 1}:` : `Key on frame ${at.i + 1} (the last one: make a later key to see a curve).`));
+    let next = list.find((q) => q.i > at.i);
+    if (!next) { at = list[list.length - 2]; next = list[list.length - 1]; }
+    const body = h('div', { class: 'mg-col' }, h('p', { class: 'mg-note' }, `From frame ${at.i + 1} to frame ${next.i + 1}:`));
     let ease = at.k.e || 'smooth';
     const id = this.idOf(at.i);
     const save = (e) => { ease = e; this.editTrack(ct, 'Change curve', (tr) => { tr.keys[id] = { ...tr.keys[id], e }; }); draw(); };
@@ -330,33 +276,19 @@ const Mega = {
       cv.addEventListener('pointermove', mv); cv.addEventListener('pointerup', up);
     });
     const chips = UI.seg({ options: Ease.NAMES.map(([v, l]) => [v, l]), value: Array.isArray(ease) ? null : ease, onChange: (v) => save(v), cls: 'mg-chips' });
-    body.append(cv, chips, h('div', { class: 'mg-row' },
-      h('button', { class: 'btn small', onclick: () => { UI.closeFloat(); this.editTrack(ct, 'Remove key', (tr) => { delete tr.keys[id]; }); } }, icon('trash'), 'Remove this key'),
-      h('button', { class: 'btn small', onclick: () => { UI.closeFloat(); this.editTrack(ct, ct.kind === 'camera' ? 'Reset camera' : 'Remove moves', (tr) => { tr.keys = {}; }); } }, icon('refresh'), ct.kind === 'camera' ? 'Reset the camera' : 'Remove all moves')));
+    body.append(cv, chips);
     draw();
-    UI.popover(anchor, body);
+    return body;
   },
   /* Sliders that change things live: one undo step for all of it (flush when done, or before another change). */
   liveUndo() {
-    let before = Doc.snap(), dirty = false;
+    let before = Doc.snap(), dirty = false, name = null;
     return {
-      mark() { dirty = true; },
-      reset() { before = Doc.snap(); dirty = false; },
-      flush(label = 'Change') { if (dirty && Doc.p) { Doc.pushChange(label, before); } before = Doc.p ? Doc.snap() : null; dirty = false; },
+      mark(label) { dirty = true; if (label) name = label; },
+      reset() { before = Doc.snap(); dirty = false; name = null; },
+      flush(label = 'Change') { if (dirty && Doc.p) { Doc.pushChange(name || label, before); } before = Doc.p ? Doc.snap() : null; dirty = false; name = null; },
     };
   },
-  depthPopover(anchor) {
-    const t = this.target();
-    if (!t) return;
-    const undo = this.liveUndo();
-    const body = h('div', { class: 'mg-pop' }, h('div', { class: 'section-t' }, 'Depth: ' + t.name),
-      h('p', { class: 'mg-note' }, 'Far away layers (a sky, mountains) move less when the camera moves; near ones move more. You see it when the camera moves.'),
-      UI.slider({ label: 'Distance', min: -50, max: 900, step: 10, value: Math.round((t.depth || 0) * 100), fmt: (v) => v === 0 ? 'normal' : v < 0 ? 'near' : (v / 100 + 1).toFixed(1) + '× far',
-        onInput: (v) => { t.depth = v / 100 || undefined; if (!t.depth) delete t.depth; undo.mark(); Doc.markDirty(); Stage.dirty(); } }),
-      UI.toggle({ label: 'Look through the camera', value: !!Prefs.d.camView, onChange: (v) => { Prefs.d.camView = v; Prefs.save(); Stage.dirty(); } }));
-    UI.popover(anchor, body, '', () => undo.flush('Depth'));
-  },
-
   /* ---------- the Move and Camera boxes ---------- */
   /* corners (drawing pixels) of the box around a target, as it shows now */
   pegBox(t) {

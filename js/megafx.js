@@ -218,76 +218,69 @@ const MegaFx = {
     x.restore();
   },
 
-  /* ---------- pop-ups ---------- */
-  setLayer(l, label, fn) { Doc.change(label, () => fn(l)); },
-  effectsPopover(anchor) {
-    const l = Doc.layer;
-    if (!l || l.kind === 'group') { UI.toast('Pick a drawing layer for effects (open the group and pick one of its layers)'); return; }
-    const body = h('div', { class: 'mg-pop mg-fx' }, h('div', { class: 'section-t' }, 'Effects: ' + l.name));
-    const fxOf = () => l.fx || {};
-    const undo = Mega.liveUndo();
+  /* ---------- the Mega panel's Look tab (megapanel.js) ---------- */
+  /* Effects of a drawing layer: a switch each, and its settings under it while it is on. Sliders change it live;
+     MegaPanel.undo makes one undo step when you let go. */
+  effectsBody(l) {
+    const undo = MegaPanel.undo, fxOf = () => l.fx || {};
     const change = (k, patch, label = 'Effect') => {
       undo.flush();
       const cur = { ...this.FX[k].d, ...(fxOf()[k] || {}), ...patch };
-      this.setLayer(l, label, (L) => { L.fx = { ...fxOf(), [k]: cur }; });
-      undo.reset();
+      Doc.change(label, () => { l.fx = { ...fxOf(), [k]: cur }; });
     };
-    // sliders change the look live; one undo step for them when the pop-up closes (or before the next switch)
-    const live = (k, key) => (v) => { l.fx = { ...fxOf(), [k]: { ...this.FX[k].d, ...(fxOf()[k] || {}), [key]: v } }; undo.mark(); Doc.markDirty(); Stage.dirty(); };
-    const settings = {
-      glow: (s) => [color('Colour', s.color, (v) => change('glow', { color: v })), UI.slider({ label: 'Size', min: 2, max: 120, value: s.size, onInput: live('glow', 'size') }), UI.slider({ label: 'Strength', min: 10, max: 200, value: Math.round(s.amt * 100), fmt: (v) => v + '%', onInput: (v) => live('glow', 'amt')(v / 100) })],
-      blur: (s) => [UI.slider({ label: 'Amount', min: 1, max: 60, value: s.size, onInput: live('blur', 'size') })],
-      shadow: (s) => [color('Colour', s.color, (v) => change('shadow', { color: v })), UI.slider({ label: 'Across', min: -80, max: 80, value: s.x, onInput: live('shadow', 'x') }), UI.slider({ label: 'Down', min: -80, max: 80, value: s.y, onInput: live('shadow', 'y') }), UI.slider({ label: 'Soft', min: 0, max: 60, value: s.soft, onInput: live('shadow', 'soft') }), UI.slider({ label: 'Strength', min: 5, max: 100, value: Math.round(s.op * 100), fmt: (v) => v + '%', onInput: (v) => live('shadow', 'op')(v / 100) })],
-      tone: (s) => [UI.slider({ label: 'Light from', min: -180, max: 180, step: 5, value: s.angle, fmt: (v) => v + '°', onInput: live('tone', 'angle') }), UI.slider({ label: 'Width', min: 2, max: 80, value: s.dist, onInput: live('tone', 'dist') }),
-        color('Shade', s.shade, (v) => change('tone', { shade: v })), UI.slider({ label: 'Shade', min: 0, max: 100, value: Math.round(s.shadeOp * 100), fmt: (v) => v + '%', onInput: (v) => live('tone', 'shadeOp')(v / 100) }),
-        color('Light', s.light, (v) => change('tone', { light: v })), UI.slider({ label: 'Light', min: 0, max: 100, value: Math.round(s.lightOp * 100), fmt: (v) => v + '%', onInput: (v) => live('tone', 'lightOp')(v / 100) })],
-      grad: (s) => [color('From', s.c1, (v) => change('grad', { c1: v })), color('To', s.c2, (v) => change('grad', { c2: v })), UI.slider({ label: 'Direction', min: 0, max: 360, step: 5, value: s.angle, fmt: (v) => v + '°', onInput: live('grad', 'angle') }), UI.slider({ label: 'Strength', min: 5, max: 100, value: Math.round(s.op * 100), fmt: (v) => v + '%', onInput: (v) => live('grad', 'op')(v / 100) })],
-      outline: (s) => [color('Colour', s.color, (v) => change('outline', { color: v })), UI.slider({ label: 'Thickness', min: 1, max: 40, value: s.size, onInput: live('outline', 'size') })],
-      mask: (s) => [UI.toggle({ label: 'Only OUTSIDE the layer below', value: !!s.invert, onChange: (v) => change('mask', { invert: v }) })],
-    };
-    function color(label, value, set) {
-      const inp = h('input', { type: 'color', value: Color.norm ? Color.norm(value) : value, class: 'mg-color' });
+    const live = (k, key, mul = 1) => (v) => { l.fx = { ...fxOf(), [k]: { ...this.FX[k].d, ...(fxOf()[k] || {}), [key]: v * mul } }; undo.mark('Effect settings'); Doc.markDirty(); Stage.dirty(); };
+    const pct = (v) => v + '%';
+    const color = (label, value, set) => {
+      const inp = h('input', { type: 'color', value, class: 'mg-color' });
       inp.addEventListener('change', () => set(inp.value));
       return h('label', { class: 'mg-crow' }, h('span', null, label), inp);
-    }
-    const list = h('div', { class: 'mg-fxlist' });
-    const fill = () => {
-      list.replaceChildren(...Object.keys(this.FX).map((k) => {
-        const s = { ...this.FX[k].d, ...(fxOf()[k] || {}) }, on = !!(fxOf()[k] && fxOf()[k].on);
-        const row = h('div', { class: 'mg-fx-row' + (on ? ' on' : '') },
-          UI.toggle({ label: this.FX[k].name, value: on, onChange: (v) => { change(k, { on: v }, v ? 'Add effect' : 'Remove effect'); fill(); } }));
-        if (on) row.append(h('div', { class: 'mg-fx-set' }, ...settings[k](s)));
-        return row;
-      }));
     };
-    fill();
-    body.append(list);
-    UI.popover(anchor, body, '', () => undo.flush('Effect settings'));
+    const S = (label, min, max, value, on, fmt, step = 1) => UI.slider({ label, min, max, step, value, fmt, onInput: on });
+    const settings = {
+      glow: (s) => [color('Colour', s.color, (v) => change('glow', { color: v })), S('Size', 2, 120, s.size, live('glow', 'size')), S('Strength', 10, 200, Math.round(s.amt * 100), live('glow', 'amt', 0.01), pct)],
+      blur: (s) => [S('Amount', 1, 60, s.size, live('blur', 'size'))],
+      shadow: (s) => [color('Colour', s.color, (v) => change('shadow', { color: v })), S('Across', -80, 80, s.x, live('shadow', 'x')), S('Down', -80, 80, s.y, live('shadow', 'y')), S('Soft', 0, 60, s.soft, live('shadow', 'soft')), S('Strength', 5, 100, Math.round(s.op * 100), live('shadow', 'op', 0.01), pct)],
+      tone: (s) => [S('Light from', -180, 180, s.angle, live('tone', 'angle'), (v) => v + '°', 5), S('Width', 2, 80, s.dist, live('tone', 'dist')),
+        color('Shade colour', s.shade, (v) => change('tone', { shade: v })), S('Shade', 0, 100, Math.round(s.shadeOp * 100), live('tone', 'shadeOp', 0.01), pct),
+        color('Light colour', s.light, (v) => change('tone', { light: v })), S('Light', 0, 100, Math.round(s.lightOp * 100), live('tone', 'lightOp', 0.01), pct)],
+      grad: (s) => [color('From', s.c1, (v) => change('grad', { c1: v })), color('To', s.c2, (v) => change('grad', { c2: v })), S('Direction', 0, 360, s.angle, live('grad', 'angle'), (v) => v + '°', 5), S('Strength', 5, 100, Math.round(s.op * 100), live('grad', 'op', 0.01), pct)],
+      outline: (s) => [color('Colour', s.color, (v) => change('outline', { color: v })), S('Thickness', 1, 40, s.size, live('outline', 'size'))],
+      mask: (s) => [UI.toggle({ label: 'Only OUTSIDE the layer below', value: !!s.invert, onChange: (v) => change('mask', { invert: v }) })],
+    };
+    return h('div', { class: 'mg-fxlist' }, ...Object.keys(this.FX).map((k) => {
+      const s = { ...this.FX[k].d, ...(fxOf()[k] || {}) }, on = !!(fxOf()[k] && fxOf()[k].on);
+      const row = h('div', { class: 'mg-fx-row' + (on ? ' on' : '') },
+        UI.toggle({ label: this.FX[k].name, value: on, onChange: (v) => change(k, { on: v }, v ? 'Add effect' : 'Remove effect') }));
+      if (on) row.append(h('div', { class: 'mg-fx-set' }, ...settings[k](s)));
+      return row;
+    }));
   },
-  particlesPopover(anchor) {
-    const l = Doc.layer;
-    if (!l || l.kind === 'group') { UI.toast('Pick a drawing layer for particles (a new empty layer is best)'); return; }
-    const q = l.particles;
-    const body = h('div', { class: 'mg-pop' }, h('div', { class: 'section-t' }, 'Particles: ' + l.name));
-    const undo = Mega.liveUndo();
-    const set = (patch, label = 'Particles') => { undo.flush(); Doc.change(label, () => { l.particles = patch ? { ...(l.particles || { type: 'snow', amount: 150, size: 1, speed: 1, wind: 0, color: '#ffffff', seed: 1 + Math.floor(Math.random() * 999) }), ...patch } : undefined; if (!l.particles) delete l.particles; }); undo.reset(); };
-    const live = (key, k = 1) => (v) => { l.particles = { ...l.particles, [key]: v * k }; undo.mark(); Doc.markDirty(); Stage.dirty(); };
+  particlesBody(l) {
+    const undo = MegaPanel.undo, q = l.particles;
+    const set = (patch, label = 'Particles') => {
+      undo.flush();
+      Doc.change(label, () => {
+        l.particles = patch ? { ...(l.particles || { type: 'snow', amount: 150, size: 1, speed: 1, wind: 0, color: '#ffffff', seed: 1 + Math.floor(Math.random() * 999) }), ...patch } : undefined;
+        if (!l.particles) delete l.particles;
+      });
+    };
+    const live = (key, k = 1) => (v) => { l.particles = { ...l.particles, [key]: v * k }; undo.mark('Particle settings'); Doc.markDirty(); Stage.dirty(); };
     if (!q) {
-      body.append(h('p', { class: 'mg-note' }, 'Make this layer fall, float or sparkle on every frame. Tip: use a new empty layer at the top.'),
-        h('div', { class: 'mg-grid' }, ...this.PARTICLES.map(([t, name]) => h('button', { class: 'btn', onclick: () => { UI.closeFloat(); set({ type: t, color: t === 'rain' ? '#9ec5ff' : t === 'leaves' ? '#e07a1f' : t === 'sparks' ? '#ffd166' : '#ffffff', amount: t === 'rain' ? 300 : t === 'sparks' ? 80 : 150 }, 'Add particles'); } }, name))));
-    } else {
-      const inp = h('input', { type: 'color', value: q.color, class: 'mg-color' });
-      inp.addEventListener('change', () => set({ color: inp.value }));
-      body.append(UI.seg({ options: this.PARTICLES, value: q.type, onChange: (v) => set({ type: v }), cls: 'mg-chips' }),
-        h('label', { class: 'mg-crow' }, h('span', null, 'Colour'), inp),
-        UI.slider({ label: 'How many', min: 5, max: 1500, step: 5, value: q.amount, onInput: live('amount') }),
-        UI.slider({ label: 'Size', min: 20, max: 400, step: 5, value: Math.round(q.size * 100), fmt: (v) => v + '%', onInput: live('size', 0.01) }),
-        UI.slider({ label: 'Speed', min: 10, max: 400, step: 5, value: Math.round(q.speed * 100), fmt: (v) => v + '%', onInput: live('speed', 0.01) }),
-        UI.slider({ label: 'Wind', min: -30, max: 30, value: q.wind, onInput: live('wind') }),
-        h('div', { class: 'mg-row' }, h('button', { class: 'btn small', onclick: () => set({ seed: 1 + Math.floor(Math.random() * 999) }) }, icon('refresh'), 'Mix them up'),
-          h('button', { class: 'btn small danger', onclick: () => { UI.closeFloat(); set(null, 'Remove particles'); } }, icon('trash'), 'Remove')));
+      return h('div', { class: 'mg-col' }, h('p', { class: 'mg-note' }, 'Make this layer fall, float or sparkle on every frame. Tip: use a new empty layer on top.'),
+        h('div', { class: 'mg-grid' }, ...this.PARTICLES.map(([t, name]) => h('button', { class: 'btn', onclick: () => set({ type: t,
+          color: t === 'rain' ? '#9ec5ff' : t === 'leaves' ? '#e07a1f' : t === 'sparks' ? '#ffd166' : '#ffffff', amount: t === 'rain' ? 300 : t === 'sparks' ? 80 : 150 }, 'Add particles') }, name))));
     }
-    UI.popover(anchor, body, '', () => undo.flush('Particle settings'));
+    const inp = h('input', { type: 'color', value: q.color, class: 'mg-color' });
+    inp.addEventListener('change', () => set({ color: inp.value }));
+    return h('div', { class: 'mg-col' },
+      UI.seg({ options: this.PARTICLES, value: q.type, onChange: (v) => set({ type: v }), cls: 'mg-chips' }),
+      h('label', { class: 'mg-crow' }, h('span', null, 'Colour'), inp),
+      UI.slider({ label: 'How many', min: 5, max: 1500, step: 5, value: q.amount, onInput: live('amount') }),
+      UI.slider({ label: 'Size', min: 20, max: 400, step: 5, value: Math.round(q.size * 100), fmt: (v) => v + '%', onInput: live('size', 0.01) }),
+      UI.slider({ label: 'Speed', min: 10, max: 400, step: 5, value: Math.round(q.speed * 100), fmt: (v) => v + '%', onInput: live('speed', 0.01) }),
+      UI.slider({ label: 'Wind', min: -30, max: 30, value: q.wind, onInput: live('wind') }),
+      h('div', { class: 'mg-row' }, h('button', { class: 'btn small', onclick: () => set({ seed: 1 + Math.floor(Math.random() * 999) }) }, icon('refresh'), 'Mix them up'),
+        h('button', { class: 'btn small danger', onclick: () => set(null, 'Remove particles') }, icon('trash'), 'Remove')));
   },
 };
 

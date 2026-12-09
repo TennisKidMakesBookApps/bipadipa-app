@@ -198,6 +198,10 @@ const Timeline = {
     for (let second = 0; second * fps <= units; second += secondsPerLabel) {
       frag.append(h('span', { class: 'tick sec', style: { left: this.columnLeft(second * fps * this.slot) } }, h('b', null, second + 's')));
     }
+    // Mega Studio: a camera where the camera has a key
+    if (Mega.on()) for (const q of Mega.keyList(Mega.camData())) {
+      frag.append(h('span', { class: 'tl-camkey', title: 'Camera key on frame ' + (q.i + 1), style: { left: this.columnLeft(this.starts[q.i] * this.slot + this.slot / 2) } }, icon('camera')));
+    }
     this.ruler.append(frag);
   },
   setCurrent(offset = 0) {
@@ -604,6 +608,8 @@ const Timeline = {
     }
     view.button.classList.toggle('join-l', joinL);
     view.button.classList.toggle('join-r', joinR);
+    // Mega Studio: a ◆ where this row has a move key
+    view.button.classList.toggle('mg-key', Mega.on() && !!(row.layer.peg && Mega.keyAt(row.layer.peg, fi)));
     if (row.layer.rig) { this.renderRigCell(row, fi, view); return; }
     if (row.layer.kind === 'group') { this.renderGroupCell(row, fi, view); return; }
     const hasDrawing = !!drawing?.canvas;
