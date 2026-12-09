@@ -70,6 +70,7 @@ const Stage = {
     const mk = () => { const c = createCanvas(p.width, p.height); return [c, c.getContext('2d')]; };
     [this.comp, this.cx] = mk();
     [this.live, this.lx] = mk();
+    this.lives = []; // more live canvases, for a lasso over a closed group (one per layer it lifted)
     [this.stroke, this.sx] = mk();
     this.checker = null;
     Joins.reset(); // line ends belong to the old drawing (or its old size)
@@ -157,6 +158,19 @@ const Stage = {
   buildLive() {
     const f = Selection.floating;
     if (!Tools.strokeActive && !f) return null;
+    if (f && f.parts.length > 1) { // a closed group: each of its layers shows its own part of the selection
+      const map = new Map(), p = Doc.p;
+      f.parts.forEach((pt, k) => {
+        if (!this.lives[k]) this.lives[k] = createCanvas(p.width, p.height);
+        const c = this.lives[k], x = c.getContext('2d');
+        x.setTransform(1, 0, 0, 1, 0, 0);
+        x.clearRect(0, 0, p.width, p.height);
+        Render.drawCell(x, Doc.shownCell(Doc.frame, pt.layer));
+        Selection.drawLive(x, f, pt);
+        map.set(pt.layer, c);
+      });
+      return { map };
+    }
     const p = Doc.p, layer = f ? f.layer : Doc.layer, x = this.lx;
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.globalAlpha = 1; x.globalCompositeOperation = 'source-over';

@@ -18,7 +18,8 @@ const Render = {
   drawCell(ctx, cell) {
     if (cell && cell.canvas) ctx.drawImage(cell.canvas, cell.x, cell.y);
   },
-  /* live = {layer, canvas}: a full-size canvas to draw instead of that layer's cell (stroke preview). */
+  /* live = {layer, canvas}: a full-size canvas to draw instead of that layer's cell (stroke preview), or
+     { map: Map(layer → canvas) } for several layers (a lasso over a closed group). */
   /* Groups: a group draws nothing itself unless it is a rigged character (then it draws all its parts, posed).
      Layers inside groups (at any depth) take their groups' visibility and opacity. only: just this layer, or
      this group with everything in it. */
@@ -35,7 +36,8 @@ const Render = {
         continue;
       }
       if (drawnByRig && only !== l) continue; // its character draws it
-      if (live && live.layer === l) ctx.drawImage(live.canvas, 0, 0);
+      const lc = live && (live.map ? live.map.get(l) : live.layer === l ? live.canvas : null);
+      if (lc) ctx.drawImage(lc, 0, 0);
       else if (l.rig) Rig.draw(ctx, l, frame);
       else this.drawCell(ctx, Doc.riggedGroupOf(l) ? Doc.shownCell(frame, l) : frame.cells[l.id]);
     }

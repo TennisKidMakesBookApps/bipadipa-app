@@ -60,6 +60,22 @@ const Doc = {
     if (!open && this.isUnder(this.layer, g)) this.go(this.fi, p.layers.indexOf(g));
     this.layerProp(g, 'open', open);
   },
+  /* A closed group (not a rigged character) is ONE row on the timeline and works like one layer (Luke, 2026-12-08:
+     "i can touch the entire thing"): its frame menu, Between, stretching and the lasso change all its layers together.
+     Its layers stay separate; open the group to work on one of them. */
+  plainGroup(l) { return !!l && l.kind === 'group' && !l.rig; },
+  /* The layers a row stands for: the layer itself, or every drawing layer inside a group. */
+  layersOf(l) { return this.plainGroup(l) ? this.partsOf(l) : [l]; },
+  /* The closed group whose row shows this layer (the outermost closed one), or null (also for rigged characters). */
+  closedRowOf(l) {
+    let out = null;
+    for (const g of [l, ...this.ancestors(l)]) if (g && g.kind === 'group' && !g.open) out = g;
+    return out && !out.rig && !this.riggedGroupOf(out) ? out : null;
+  },
+  /* Frames a and b show the same drawings on this row (a drawing held / stretched over both). */
+  sameOn(a, b, l) { return this.layersOf(l).every((x) => a.cells[x.id] === b.cells[x.id]); },
+  /* Anything drawn on this row on frame i. */
+  inkOn(i, l) { const f = this.p.frames[i]; return !!f && this.layersOf(l).some((x) => this.hasInk(f.cells[x.id])); },
   /* The rigged group (character) a layer is a part of, or null. */
   riggedGroupOf(l) { return this.ancestors(l).find((g) => g.rig) || null; },
   /* The drawing shown for a layer on a frame. A part of a rigged character keeps its drawing on later frames
@@ -453,11 +469,12 @@ const Doc = {
   },
   /* Frames around fi where this layer shows the very same drawing (a stretched drawing). */
   runOf(fi, layer = this.layer) {
-    const fr = this.p.frames, c = fr[fi] && fr[fi].cells[layer.id];
+    const fr = this.p.frames, f = fr[fi], ls = this.layersOf(layer);
+    const c = f ? (ls.length === 1 && ls[0] === layer ? f.cells[layer.id] : ls.map((l) => f.cells[l.id]).find(Boolean)) : null;
     let start = fi, end = fi;
     if (c) {
-      while (start > 0 && fr[start - 1].cells[layer.id] === c) start--;
-      while (end < fr.length - 1 && fr[end + 1].cells[layer.id] === c) end++;
+      while (start > 0 && this.sameOn(fr[start - 1], f, layer)) start--;
+      while (end < fr.length - 1 && this.sameOn(fr[end + 1], f, layer)) end++;
     }
     return { start, end, cell: c || null };
   },
@@ -467,15 +484,19 @@ const Doc = {
     const p = this.p, run = this.runOf(fi, layer);
     last = clamp(Math.round(last), run.start, run.start + 2000);
     if (last === run.end) return;
+    const group = this.plainGroup(layer), ls = this.layersOf(layer);
     this.change('Stretch drawing', () => {
       while (p.frames.length <= last) p.frames.push(this.newFrame());
-      let cell = run.cell;
-      if (!cell) { cell = new Cell(); p.frames[run.start].cells[layer.id] = cell; }
-      for (let j = run.start; j <= Math.max(last, run.end); j++) {
-        const f = p.frames[j];
-        if (j <= last) f.cells[layer.id] = cell;
-        else if (f.cells[layer.id] === cell) delete f.cells[layer.id];
-        f.v++;
+      for (const l of ls) {
+        // a group: each of its layers keeps showing its own drawing (an empty one stays empty)
+        let cell = p.frames[run.start].cells[l.id];
+        if (!cell && !group) { cell = new Cell(); p.frames[run.start].cells[l.id] = cell; }
+        for (let j = run.start; j <= Math.max(last, run.end); j++) {
+          const f = p.frames[j];
+          if (j <= last) { if (cell) f.cells[l.id] = cell; else delete f.cells[l.id]; }
+          else if (cell && f.cells[l.id] === cell) delete f.cells[l.id];
+          f.v++;
+        }
       }
       this.fi = clamp(this.fi, 0, p.frames.length - 1);
     });
@@ -485,8 +506,11 @@ const Doc = {
     const run = this.runOf(fi, layer);
     if (run.start === run.end) return;
     this.change('Separate drawing', () => {
-      const f = this.p.frames[fi], c = this.cloneCell(run.cell);
-      if (c) f.cells[layer.id] = c; else delete f.cells[layer.id];
+      const f = this.p.frames[fi];
+      for (const l of this.layersOf(layer)) {
+        const c = this.cloneCell(f.cells[l.id]);
+        if (c) f.cells[l.id] = c; else delete f.cells[l.id];
+      }
       f.v++;
     });
   },
@@ -519,6 +543,15 @@ const Doc = {
     UI.toast(list.length > 1 ? list.length + ' frames copied' : 'Copied frame ' + (list[0] + 1) + ' (all its layers)');
   },
   copyDrawing(i, layer) {
+    if (this.plainGroup(layer)) { // a closed group: all its layers' drawings ({ kind: 'group', groupId, cells })
+      const f = this.p.frames[i], cells = {};
+      for (const l of this.partsOf(layer)) { const c = this.cloneCell(f.cells[l.id]); if (c) cells[l.id] = c; }
+      if (!this.inkOn(i, layer)) { UI.toast('Nothing is drawn there to copy'); return; }
+      this.clip = { kind: 'group', groupId: layer.id, cells };
+      Bus.emit('clipboard');
+      UI.toast(`Copied ${layer.name} on frame ${i + 1} (all its layers)`);
+      return;
+    }
     const c = this.cloneCell(this.p.frames[i].cells[layer.id]);
     if (!c || !trimBounds(c.canvas)) { UI.toast('Nothing is drawn there to copy'); return; }
     this.clip = { kind: 'drawing', layerId: layer.id, cell: c };
@@ -539,10 +572,22 @@ const Doc = {
     if (cur && cur.kind !== 'group' && !cur.rig) return cur;
     return this.p.layers.find((l) => l.id === clip.layerId && l.kind !== 'group') || null;
   },
+  /* A copied group's drawings onto frame f (its layers that are gone are skipped). Inside change(). */
+  putGroup(f, g, clip) {
+    for (const l of this.partsOf(g)) { const c = this.cloneCell(clip.cells[l.id]); if (c) f.cells[l.id] = c; else delete f.cells[l.id]; }
+    f.v++;
+  },
+  clipGroup() { return this.p.layers.find((l) => l.id === this.clip.groupId && this.plainGroup(l)) || null; },
   /* Paste as new frames at `at`. */
   pasteFrames(at = this.fi + 1) {
     const clip = this.clip;
     if (!clip) return;
+    if (clip.kind === 'group') {
+      const g = this.clipGroup();
+      if (!g) { UI.toast('The group that was copied is gone'); return; }
+      this.change('Paste', () => { const f = this.newFrame(); this.putGroup(f, g, clip); this.p.frames.splice(at, 0, f); this.fi = at; this.li = this.p.layers.indexOf(g); });
+      return;
+    }
     const l = clip.kind === 'drawing' ? this.pasteLayer() : null;
     if (clip.kind === 'drawing' && !l) { UI.toast('Pick a drawing layer to paste on'); return; }
     this.change('Paste', () => {
@@ -563,6 +608,13 @@ const Doc = {
     const clip = this.clip, p = this.p;
     if (!clip) { UI.toast('Copy a frame first (Copy, or double-tap a frame)'); return; }
     const f = p.frames[this.fi];
+    if (clip.kind === 'group') {
+      const g = this.clipGroup();
+      if (!g) { UI.toast('The group that was copied is gone'); return; }
+      if (this.inkOn(this.fi, g)) { this.pasteFrames(this.fi + 1); return; }
+      this.change('Paste', () => { this.putGroup(f, g, clip); this.li = p.layers.indexOf(g); });
+      return;
+    }
     if (clip.kind === 'drawing') {
       const l = this.pasteLayer();
       if (!l) { UI.toast('Pick a drawing layer to paste on'); return; }
@@ -576,22 +628,23 @@ const Doc = {
   /* Double-tap a frame → Copy forwards / Copy back: this layer's drawing onto the next / previous frame (made if
      there is none), and you go there. */
   copyDrawingTo(i, layer, dir) {
-    const src = this.p.frames[i].cells[layer.id];
-    if (!this.hasInk(src)) { UI.toast('Nothing is drawn there to copy'); return; }
+    const from = this.p.frames[i];
+    if (!this.inkOn(i, layer)) { UI.toast('Nothing is drawn there to copy'); return; }
     this.change(dir > 0 ? 'Copy forwards' : 'Copy back', () => {
       const p = this.p;
       let j = i + dir;
       if (j < 0) { p.frames.unshift(this.newFrame()); j = 0; } else if (j >= p.frames.length) p.frames.push(this.newFrame());
       const f = p.frames[j];
-      f.cells[layer.id] = this.cloneCell(src); f.v++;
+      for (const l of this.layersOf(layer)) { const c = this.cloneCell(from.cells[l.id]); if (c) f.cells[l.id] = c; else delete f.cells[l.id]; }
+      f.v++;
       this.fi = j; this.li = p.layers.indexOf(layer);
     });
   },
   /* Double-tap a frame → Delete: just this layer's drawing on this frame. */
   deleteDrawing(i, layer) {
-    const f = this.p.frames[i];
-    if (!f.cells[layer.id]) return;
-    this.change('Delete drawing', () => { delete f.cells[layer.id]; f.v++; });
+    const f = this.p.frames[i], ls = this.layersOf(layer);
+    if (!ls.some((l) => f.cells[l.id])) return;
+    this.change('Delete drawing', () => { for (const l of ls) delete f.cells[l.id]; f.v++; });
   },
 
   /* layers */
@@ -814,4 +867,19 @@ function pushPatch(label, frame, layer, cell, rect, before, after) {
     Doc.touch(cell, frame);
   };
   History.push({ label, bytes: before.data.length + after.data.length, undo: () => apply(before), redo: () => apply(after) });
+}
+/* One undo step for pixel changes on several layers of one frame (a lasso over a closed group).
+   list: [{ layer, cell, r, before, after }], top layer last. */
+function pushPatches(label, frame, list) {
+  if (list.length === 1) { const q = list[0]; pushPatch(label, frame, q.layer, q.cell, q.r, q.before, q.after); return; }
+  const apply = (key) => {
+    const fi = Doc.p.frames.indexOf(frame), li = Doc.p.layers.indexOf(list[list.length - 1].layer);
+    if (fi >= 0 && li >= 0) Doc.go(fi, li);
+    for (const q of list) {
+      Doc.activate(q.cell);
+      q.cell.canvas.getContext('2d').putImageData(q[key], q.r.x, q.r.y);
+      Doc.touch(q.cell, frame);
+    }
+  };
+  History.push({ label, bytes: list.reduce((a, q) => a + q.before.data.length + q.after.data.length, 0), undo: () => apply('before'), redo: () => apply('after') });
 }

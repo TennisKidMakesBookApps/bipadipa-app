@@ -1,6 +1,9 @@
 'use strict';
 /* Floating selection: lifted (or pasted / typed / imported) pixels you can move, scale, rotate and flip
-   before dropping them back onto the layer. Used by the lasso, text and import tools. */
+   before dropping them back onto the layer. Used by the lasso, text and import tools.
+   f.parts = [{ layer, cell, backup, canvas, link }], bottom layer first: one per layer it was lifted from. On a closed
+   group (Luke, 2026-12-08) the lasso lifts every layer inside it at once, and they all move together, each staying
+   on its own layer. f.layer / f.cell / f.backup / f.canvas are the top part's. */
 const Selection = {
   f: null, clip: null, clipStale: false, drag: null,
   get floating() { return this.f; },
@@ -27,9 +30,10 @@ const Selection = {
   fromWand(pt) {
     const p = Doc.p, W = p.width, H = p.height, X = Math.floor(pt.x), Y = Math.floor(pt.y);
     if (X < 0 || Y < 0 || X >= W || Y >= H) return false;
-    const cell = Doc.shownCell(Doc.frame, Doc.layer);
+    const g = Doc.closedRowOf(Doc.layer);
     const c = createCanvas(W, H), cx = c.getContext('2d', { willReadFrequently: true });
-    Render.drawCell(cx, cell);
+    if (g) Render.drawLayers(cx, Doc.frame, null, g); // a closed group: what you see of all of it
+    else Render.drawCell(cx, Doc.shownCell(Doc.frame, Doc.layer));
     const res = Fill.region(cx.getImageData(0, 0, W, H).data, W, H, X, Y, Prefs.tool('select').tolerance, 0, 0);
     if (!res) return false;
     const { bbox, mask } = res, img = new ImageData(bbox.w, bbox.h), d = img.data;
@@ -61,39 +65,68 @@ const Selection = {
     }
     if (!any) return false;
     mx.putImageData(md, r.x, r.y);
-    const frame = Doc.frame, layer = Doc.layer, cell = Doc.editCell(frame, layer);
-    const backup = copyCanvas(cell.canvas);
-    let fc = createCanvas(r.w, r.h);
-    const fx = fc.getContext('2d');
-    fx.drawImage(cell.canvas, -r.x, -r.y);
-    fx.globalCompositeOperation = 'destination-in';
-    fx.drawImage(mask, -r.x, -r.y);
+    const frame = Doc.frame, g = Doc.closedRowOf(Doc.layer);
+    const layers = g ? Doc.partsOf(g).filter((l) => this.movable(l)) : [Doc.layer];
+    const parts = [];
+    for (const layer of layers) {
+      if (g && !Doc.hasInk(frame.cells[layer.id])) continue;
+      const fc = createCanvas(r.w, r.h), fx = fc.getContext('2d');
+      const src = g ? frame.cells[layer.id] : Doc.shownCell(frame, layer); // a character part may show a held drawing
+      if (src && src.canvas) fx.drawImage(src.canvas, src.x - r.x, src.y - r.y);
+      fx.globalCompositeOperation = 'destination-in';
+      fx.drawImage(mask, -r.x, -r.y);
+      if (g && !trimBounds(fc)) continue; // nothing of this layer inside the loop: it stays as it is
+      parts.push({ layer, canvas: fc });
+    }
+    if (!parts.length) { if (tight) UI.toast(g ? 'Nothing is drawn in this group here yet' : 'Nothing is drawn on this layer yet'); return false; }
     let fm = cropCanvas(mask, r.x, r.y, r.w, r.h), rr = r;
     if (tight) {
-      const b = trimBounds(fc);
+      let b = null;
+      for (const pt of parts) b = rectUnion(b, trimBounds(pt.canvas));
       if (!b) { UI.toast('Nothing is drawn on this layer yet'); return false; }
-      fc = cropCanvas(fc, b.x, b.y, b.w, b.h);
+      for (const pt of parts) pt.canvas = cropCanvas(pt.canvas, b.x, b.y, b.w, b.h);
       fm = cropCanvas(fm, b.x, b.y, b.w, b.h);
       rr = { x: r.x + b.x, y: r.y + b.y, w: b.w, h: b.h };
     }
-    const cx = cell.canvas.getContext('2d');
-    cx.globalCompositeOperation = 'destination-out';
-    cx.drawImage(mask, 0, 0);
-    cx.globalCompositeOperation = 'source-over';
-    this.f = { canvas: fc, mask: fm, w: rr.w, h: rr.h, cx: rr.x + rr.w / 2, cy: rr.y + rr.h / 2, sx: 1, sy: 1, rot: 0, frame, layer, cell, backup, src: rr, label: 'Move selection' };
-    if (Prefs.tool('select').connect) this.link(this.f);
+    for (const pt of parts) {
+      pt.cell = Doc.editCell(frame, pt.layer);
+      pt.backup = copyCanvas(pt.cell.canvas);
+      const cx = pt.cell.canvas.getContext('2d');
+      cx.globalCompositeOperation = 'destination-out';
+      cx.drawImage(mask, 0, 0);
+      cx.globalCompositeOperation = 'source-over';
+    }
+    this.f = this.make({ parts, mask: fm, w: rr.w, h: rr.h, cx: rr.x + rr.w / 2, cy: rr.y + rr.h / 2, sx: 1, sy: 1, rot: 0, frame, src: rr, label: 'Move selection' });
+    if (Prefs.tool('select').connect) this.linkAll(this.f);
     this.changed();
     return true;
   },
-  /* Put any canvas onto the current layer as a floating selection (paste, text, imported image). */
+  /* A layer of a closed group the lasso may move: shown (with its groups) and not locked. */
+  movable(l) { return l.visible && !l.locked && Doc.ancestors(l).every((a) => a.visible); },
+  /* Finish a selection record: the top part's fields on f itself (other code reads f.canvas, f.layer...). */
+  make(f) {
+    const top = f.parts[f.parts.length - 1];
+    return Object.assign(f, { canvas: top.canvas, layer: top.layer, cell: top.cell, backup: top.backup });
+  },
+  multi(f = this.f) { return !!f && f.parts.length > 1; },
+  /* All the parts drawn into one picture (the selection's size). */
+  flat(f) {
+    if (f.parts.length === 1) return copyCanvas(f.canvas);
+    const c = createCanvas(f.w, f.h), x = c.getContext('2d');
+    for (const pt of f.parts) x.drawImage(pt.canvas, 0, 0);
+    return c;
+  },
+  /* Put any canvas onto the current layer as a floating selection (paste, text, imported image).
+     t.parts = [{ layer, canvas }] (all the same size, bottom first): put each on its own layer (a closed group's). */
   place(canvas, cx, cy, t = {}) {
     this.commit();
     if (!Tools.canDraw()) return false;
-    const frame = Doc.frame, layer = Doc.layer, cell = Doc.editCell(frame, layer);
-    this.f = {
-      canvas, mask: t.mask || null, w: canvas.width, h: canvas.height, cx, cy, sx: t.sx || 1, sy: t.sy || 1, rot: t.rot || 0,
-      frame, layer, cell, backup: copyCanvas(cell.canvas), src: null, label: t.label || 'Paste',
-    };
+    const frame = Doc.frame, list = t.parts || [{ layer: Doc.layer, canvas }];
+    const parts = list.map(({ layer, canvas: c }) => { const cell = Doc.editCell(frame, layer); return { layer, canvas: c, cell, backup: copyCanvas(cell.canvas) }; });
+    this.f = this.make({
+      parts, mask: t.mask || null, w: canvas.width, h: canvas.height, cx, cy, sx: t.sx || 1, sy: t.sy || 1, rot: t.rot || 0,
+      frame, src: null, label: t.label || 'Paste',
+    });
     this.changed();
     return true;
   },
@@ -103,29 +136,34 @@ const Selection = {
     const f = this.f;
     if (!f) return;
     this.f = null; this.drag = null;
-    Doc.activate(f.cell);
-    const x = f.cell.canvas.getContext('2d');
-    let joined = null;
-    if (!f.deleted && f.link) joined = this.drawJoins(x, f); // the new lines that keep lines connected
-    if (!f.deleted) this.drawTo(x, f);
-    const p = Doc.p;
-    const r = rectClip(rectUnion(rectUnion(f.deleted ? null : this.bounds(f), f.src), joined), p.width, p.height);
-    if (r) {
-      const before = f.backup.getContext('2d').getImageData(r.x, r.y, r.w, r.h);
-      const after = x.getImageData(r.x, r.y, r.w, r.h);
-      if (!sameImageData(before, after)) pushPatch(f.label, f.frame, f.layer, f.cell, r, before, after);
+    const p = Doc.p, list = [];
+    for (const pt of f.parts) {
+      Doc.activate(pt.cell);
+      const x = pt.cell.canvas.getContext('2d');
+      let joined = null;
+      if (!f.deleted && pt.link) joined = this.drawJoins(x, f, pt.link); // the new lines that keep lines connected
+      if (!f.deleted) this.drawTo(x, f, pt.canvas);
+      const r = rectClip(rectUnion(rectUnion(f.deleted ? null : this.bounds(f), f.src), joined), p.width, p.height);
+      if (r) {
+        const before = pt.backup.getContext('2d').getImageData(r.x, r.y, r.w, r.h);
+        const after = x.getImageData(r.x, r.y, r.w, r.h);
+        if (!sameImageData(before, after)) list.push({ layer: pt.layer, cell: pt.cell, r, before, after });
+      }
+      Doc.touch(pt.cell, f.frame);
     }
-    Doc.touch(f.cell, f.frame);
+    if (list.length) pushPatches(f.label, f.frame, list); // one undo step for all of it
     this.changed();
   },
   cancel() {
     const f = this.f;
     if (!f) return;
     this.f = null; this.drag = null;
-    Doc.activate(f.cell);
-    const x = f.cell.canvas.getContext('2d');
-    x.save(); x.globalCompositeOperation = 'copy'; x.drawImage(f.backup, 0, 0); x.restore();
-    Doc.touch(f.cell, f.frame);
+    for (const pt of f.parts) {
+      Doc.activate(pt.cell);
+      const x = pt.cell.canvas.getContext('2d');
+      x.save(); x.globalCompositeOperation = 'copy'; x.drawImage(pt.backup, 0, 0); x.restore();
+      Doc.touch(pt.cell, f.frame);
+    }
     this.changed();
   },
   changed() {
@@ -137,7 +175,8 @@ const Selection = {
   copy() {
     const f = this.f;
     if (!f) { UI.toast('Select something first'); return; }
-    this.clip = { canvas: copyCanvas(f.canvas), mask: f.mask && copyCanvas(f.mask), cx: f.cx, cy: f.cy, sx: f.sx, sy: f.sy, rot: f.rot };
+    this.clip = { canvas: this.flat(f), mask: f.mask && copyCanvas(f.mask), cx: f.cx, cy: f.cy, sx: f.sx, sy: f.sy, rot: f.rot,
+      parts: this.multi(f) ? f.parts.map((pt) => ({ layerId: pt.layer.id, canvas: copyCanvas(pt.canvas) })) : null };
     this.clipStale = false;
     UI.toast('Copied');
     Bus.emit('clipboard');
@@ -148,12 +187,21 @@ const Selection = {
     const c = this.clip;
     if (!c) { UI.toast('Nothing copied yet'); return; }
     if (Tools.id !== 'select') Tools.set('select');
-    this.place(copyCanvas(c.canvas), c.cx, c.cy, { ...c, mask: c.mask && copyCanvas(c.mask), label: 'Paste' });
+    this.place(copyCanvas(c.canvas), c.cx, c.cy, { ...c, mask: c.mask && copyCanvas(c.mask), label: 'Paste', parts: this.partsHere(c.parts) });
+  },
+  /* Copied group parts go back onto their own layers when you are on that closed group; otherwise null (one picture). */
+  partsHere(list) {
+    if (Selection.f) this.commit();
+    const g = list && Doc.closedRowOf(Doc.layer);
+    if (!g) return null;
+    const out = list.map((q) => ({ layer: Doc.partsOf(g).find((l) => l.id === q.layerId && this.movable(l)), canvas: copyCanvas(q.canvas) }));
+    return out.every((q) => q.layer) ? out : null;
   },
   stamp() {
     const f = this.f;
     if (!f) return;
-    const k = { canvas: copyCanvas(f.canvas), mask: f.mask && copyCanvas(f.mask), sx: f.sx, sy: f.sy, rot: f.rot, label: 'Duplicate' };
+    const parts = this.multi(f) ? f.parts.map((pt) => ({ layer: pt.layer, canvas: copyCanvas(pt.canvas) })) : null;
+    const k = { canvas: copyCanvas(f.canvas), mask: f.mask && copyCanvas(f.mask), sx: f.sx, sy: f.sy, rot: f.rot, label: 'Duplicate', parts };
     const cx = f.cx + 20, cy = f.cy + 20;
     this.commit();
     this.place(k.canvas, cx, cy, k);
@@ -175,8 +223,10 @@ const Selection = {
   recolor() {
     const f = this.f;
     if (!f) return;
-    const x = f.canvas.getContext('2d');
-    x.save(); x.globalCompositeOperation = 'source-in'; x.fillStyle = Prefs.d.color; x.fillRect(0, 0, f.w, f.h); x.restore();
+    for (const pt of f.parts) {
+      const x = pt.canvas.getContext('2d');
+      x.save(); x.globalCompositeOperation = 'source-in'; x.fillStyle = Prefs.d.color; x.fillRect(0, 0, f.w, f.h); x.restore();
+    }
     Stage.dirty();
   },
 
@@ -185,7 +235,10 @@ const Selection = {
      "Keep lines connected": the drawing outside the selection stays exactly as it is. Where a line ran across the
      lasso's edge, a new piece of line (same colour and thickness) joins the part left behind to the part that moved,
      so lines stay connected. link() finds those crossings once; joins() draws the joining lines for where the
-     selection is now. */
+     selection is now. On a closed group each layer gets its own joining lines (linkAll). */
+  linkAll(f) {
+    for (const pt of f.parts) if (!pt.link) { const q = { src: f.src, mask: f.mask, backup: pt.backup }; this.link(q); pt.link = q.link || null; }
+  },
   link(f) {
     if (!f || !f.src || f.link) return;
     const p = Doc.p, s = f.src, PAD = 40;
@@ -262,8 +315,7 @@ const Selection = {
     return { x: f.cx + lx * c - ly * sn, y: f.cy + lx * sn + ly * c };
   },
   /* Draw the joining lines for the selection's current place into ctx (drawing coordinates). Returns the area. */
-  drawJoins(ctx, f) {
-    const L = f.link;
+  drawJoins(ctx, f, L) {
     if (!L || !L.joins.length) return null;
     const c = Math.cos(f.rot), sn = Math.sin(f.rot), k = Math.sqrt(Math.abs(f.sx * f.sy));
     let area = null;
@@ -296,23 +348,23 @@ const Selection = {
     return area;
   },
   /* For the stage while a selection floats (Stage.buildLive). */
-  drawLive(ctx, f = this.f) {
-    if (f.link) this.drawJoins(ctx, f);
-    this.drawTo(ctx, f);
+  drawLive(ctx, f = this.f, pt = f.parts[f.parts.length - 1]) {
+    if (pt.link) this.drawJoins(ctx, f, pt.link);
+    this.drawTo(ctx, f, pt.canvas);
   },
   setConnect(on) {
     Prefs.tool('select').connect = on; Prefs.save();
-    if (this.f) { if (on) this.link(this.f); else this.f.link = null; Stage.dirty(); }
+    if (this.f) { if (on) this.linkAll(this.f); else for (const pt of this.f.parts) pt.link = null; Stage.dirty(); }
     UI.toast(on ? 'Keep lines connected: new lines join what you move to the lines it was attached to' : 'Lift out: the selection comes loose when you move it', 2600);
   },
-  drawTo(ctx, f = this.f) {
+  drawTo(ctx, f = this.f, canvas = f.canvas) {
     ctx.save();
     ctx.translate(f.cx, f.cy);
     ctx.rotate(f.rot);
     ctx.scale(f.sx, f.sy);
     ctx.imageSmoothingEnabled = !(f.rot === 0 && Math.abs(f.sx) === 1 && Math.abs(f.sy) === 1);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(f.canvas, -f.w / 2, -f.h / 2);
+    ctx.drawImage(canvas, -f.w / 2, -f.h / 2);
     ctx.restore();
   },
   local(f, u, v) {
@@ -433,7 +485,7 @@ const Selection = {
       '-',
       { label: 'Fill it with the colour', icon: 'bucket', onClick: () => this.fillArea() },
       { label: 'Recolour the drawing', icon: 'droplet', onClick: () => this.recolor() },
-      { label: 'Make it a character part', icon: 'figure', onClick: () => Rig.fromSelection(at) },
+      this.multi() ? null : { label: 'Make it a character part', icon: 'figure', onClick: () => Rig.fromSelection(at) },
       '-',
       { label: 'Put it back', icon: 'close', hint: 'Esc', onClick: () => this.cancel() },
       { label: 'Delete', icon: 'trash', hint: 'Del', danger: true, onClick: () => this.remove() },

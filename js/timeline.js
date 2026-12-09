@@ -510,8 +510,14 @@ const Timeline = {
     actions.title = 'Layer actions for ' + layer.name;
     actions.setAttribute('aria-label', actions.title);
   },
+  /* The row you are on: a layer inside a closed group is shown (and picked) as that group's row. */
+  curRow() {
+    if (!this.layerRows || !Doc.p) return null;
+    const g = Doc.closedRowOf(Doc.layer);
+    return this.layerRows[g ? Doc.p.layers.indexOf(g) : Doc.li] || null;
+  },
   selectLayerCell(reveal = false) {
-    const row = this.layerRows && this.layerRows[Doc.li];
+    const row = this.curRow();
     if (!row) return;
     if (this.activeRow !== row) {
       if (this.activeRow) {
@@ -578,9 +584,10 @@ const Timeline = {
   },
   renderLayerCell(row, fi, li) {
     const frames = Doc.p.frames, frame = frames[fi], lid = row.layer.id, drawing = frame.cells[lid];
-    // A drawing stretched over several frames draws as one joined-up block.
-    const joinL = !!drawing && fi > 0 && frames[fi - 1].cells[lid] === drawing;
-    const joinR = !!drawing && fi < frames.length - 1 && frames[fi + 1].cells[lid] === drawing;
+    // A drawing stretched over several frames draws as one joined-up block (a closed group: all its drawings held).
+    const grp = Doc.plainGroup(row.layer), held = grp && Doc.layersOf(row.layer).some((l) => frame.cells[l.id]);
+    const joinL = grp ? held && fi > 0 && Doc.sameOn(frames[fi - 1], frame, row.layer) : !!drawing && fi > 0 && frames[fi - 1].cells[lid] === drawing;
+    const joinR = grp ? held && fi < frames.length - 1 && Doc.sameOn(frames[fi + 1], frame, row.layer) : !!drawing && fi < frames.length - 1 && frames[fi + 1].cells[lid] === drawing;
     let view = row.cells.get(fi);
     if (!view) {
       const button = h('button', { class: 'tl-layer-cell', dataset: { frame: fi, frameNumber: fi + 1 }, 'aria-pressed': 'false' });
@@ -688,7 +695,7 @@ const Timeline = {
       this.stretchEl.addEventListener('contextmenu', e => e.stopPropagation());
     }
     if (this.stretching) return;
-    const row = this.layerRows && this.layerRows[Doc.li];
+    const row = this.curRow();
     const view = row && row.cells.get(Doc.runOf(Doc.fi, row.layer).end);
     if (!view || Player.playing || row.layer.rig) { this.stretchEl.remove(); return; }
     if (this.stretchEl.parentNode !== view.button) view.button.append(this.stretchEl);
@@ -697,7 +704,7 @@ const Timeline = {
     if (e.button !== 0 || !e.isPrimary || !Doc.p) return;
     e.preventDefault(); e.stopPropagation();
     Player.stop();
-    const row = this.layerRows[Doc.li], layer = row.layer;
+    const row = this.curRow(), layer = row.layer;
     if (layer.locked) { UI.toast(`"${layer.name}" is locked. Unlock it to change it.`); return; }
     const fi = Doc.fi, run = Doc.runOf(fi, layer), s = this.starts, n = Doc.p.frames.length;
     const endUnit = j => j < n ? s[j + 1] : s[n] + (j - n + 1);
@@ -872,9 +879,10 @@ const Timeline = {
   },
   quickMenu(anchor, i, li) {
     const l = Doc.p.layers[li];
-    if (!l || l.kind === 'group' || l.rig) return;
+    // a closed group (not a rigged character) works like one layer: these change all its layers (Luke, 2026-12-08)
+    if (!l || (l.kind === 'group' && !Doc.plainGroup(l)) || l.rig) return;
     Doc.go(i, li);
-    const drawn = Doc.hasInk(Doc.p.frames[i].cells[l.id]), part = !!Doc.riggedGroupOf(l), once = Doc.isOnce(Doc.p.frames[i], l);
+    const drawn = Doc.inkOn(i, l), part = !!Doc.riggedGroupOf(l), once = Doc.isOnce(Doc.p.frames[i], l);
     UI.menu(anchor, [
       // a character's part: a drawing swapped in for just this frame (a smear or impact), then back to the usual one
       part ? { label: 'Just this frame', icon: 'clock', checked: once, disabled: !drawn, onClick: () => Doc.setOnce(i, l, !once) } : null,

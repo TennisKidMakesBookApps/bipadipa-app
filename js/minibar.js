@@ -47,14 +47,14 @@ const MiniBar = {
     const on = !!Prefs.d.painting && !!Doc.p;
     this.el.classList.toggle('hidden', !on);
     if (!on || Player.playing) return;
-    const l = Doc.layer, p = Doc.p;
+    const p = Doc.p, l = Doc.closedRowOf(Doc.layer) || Doc.layer, li = p.layers.indexOf(l); // a closed group is one row
     this.layerBtn.replaceChildren(LayerCards.card(l, Doc.frame));
     this.layerBtn.title = 'Layer: ' + l.name + ' (tap for all layers)';
     // the frames of this layer around the current one
     const from = Math.max(0, Doc.fi - 12), to = Math.min(p.frames.length - 1, Doc.fi + 12);
     const items = [];
     for (let i = from; i <= to; i++) {
-      const b = h('button', { class: 'mb-frame' + (i === Doc.fi ? ' on' : ''), title: 'Frame ' + (i + 1), onclick: () => { Player.stop(); if (Timeline.pick) Timeline.pick(i, Doc.li); else if (!Timeline.tapFrame(b, i, Doc.li)) Doc.go(i); } }, // double-tap: Copy forward / back / Delete / Copy
+      const b = h('button', { class: 'mb-frame' + (i === Doc.fi ? ' on' : ''), title: 'Frame ' + (i + 1), onclick: () => { Player.stop(); if (Timeline.pick) Timeline.pick(i, li); else if (!Timeline.tapFrame(b, i, li)) Doc.go(i); } }, // double-tap: Copy forward / back / Delete / Copy
         LayerCards.card(l, p.frames[i]), h('i', null, String(i + 1)));
       items.push(b);
     }

@@ -18,8 +18,9 @@
    It works best when things move, turn or grow; a big change of shape looks more like a fade. */
 const Tween = {
   hint: null, first: null,
-  has(layer, i) { return Doc.hasInk(Doc.p.frames[i].cells[layer.id]); },
-  plain(layer) { return layer && layer.kind !== 'group' && !layer.rig && !Doc.riggedGroupOf(layer); },
+  has(layer, i) { return Doc.inkOn(i, layer); },
+  /* A drawing layer, or a closed group (all its layers get in-betweens together, each from its own drawings). */
+  plain(layer) { return layer && (layer.kind !== 'group' || Doc.plainGroup(layer)) && !layer.rig && !Doc.riggedGroupOf(layer); },
 
   /* ---------- picking the two frames ---------- */
   run(anchor) {
@@ -89,15 +90,31 @@ const Tween = {
   async fill(layer, a, b, total) {
     const p = Doc.p, F = p.frames, gap = b - a - 1, add = Math.max(0, total - gap);
     const ts = Array.from({ length: total }, (_, k) => this.ease((k + 1) / (total + 1)));
-    const prog = total > 1 ? UI.progress('Drawing in-betweens') : null;
-    let cells;
+    // a closed group: each of its layers from its own two drawings
+    const ls = Doc.layersOf(layer).filter((l) => F[a].cells[l.id] || F[b].cells[l.id]);
+    const both = ls.filter((l) => Doc.hasInk(F[a].cells[l.id]) && Doc.hasInk(F[b].cells[l.id])), steps = total * Math.max(1, both.length);
+    const prog = total > 1 || both.length > 1 ? UI.progress('Drawing in-betweens') : null;
+    const out = new Map(); // layer → cells
     try {
-      // drawn as moving lines (inbetween.js); the picture morph below only when the drawings can't be traced
-      const step = (k) => prog && prog.set(k / total, `In-between ${k} of ${total}`);
-      let drawn = null;
-      try { drawn = await Inbetween.make(F[a].cells[layer.id], F[b].cells[layer.id], p.width, p.height, ts, step); }
-      catch (e) { console.error(e); }
-      cells = drawn || await this.make(F[a].cells[layer.id], F[b].cells[layer.id], p.width, p.height, ts, step);
+      let done = 0;
+      for (const l of ls) {
+        const A = F[a].cells[l.id], B = F[b].cells[l.id];
+        if (!both.includes(l)) { // drawn on only one of them: it shows until half-way (or from half-way)
+          const keep = Doc.hasInk(A) ? A : Doc.hasInk(B) ? B : null;
+          out.set(l, ts.map((t) => (keep && (keep === A ? t < 0.5 : t >= 0.5) ? Doc.cloneCell(keep) : null)));
+          continue;
+        }
+        // a layer that doesn't change (the same drawing on both) just stays as it is
+        if (this.same(A, B)) { out.set(l, ts.map(() => Doc.cloneCell(A))); done += total; continue; }
+        // drawn as moving lines (inbetween.js); the picture morph below only when the drawings can't be traced
+        const step = (k) => prog && prog.set((done + k) / steps, both.length > 1 ? `${l.name}: in-between ${k} of ${total}` : `In-between ${k} of ${total}`);
+        let drawn = null;
+        try { drawn = await Inbetween.make(A, B, p.width, p.height, ts, step); }
+        catch (e) { console.error(e); }
+        out.set(l, drawn || await this.make(A, B, p.width, p.height, ts, step));
+        done += total;
+        if (prog && prog.cancelled) break;
+      }
     } catch (e) {
       console.error(e);
       if (prog) prog.close();
@@ -110,13 +127,25 @@ const Tween = {
       if (add) {
         const prev = F[b - 1], fresh = Array.from({ length: add }, () => Doc.newFrame());
         // the other layers keep showing what they showed on the frame before (held over the new frames)
-        for (const f of fresh) for (const l of p.layers) if (l !== layer && prev.cells[l.id]) f.cells[l.id] = prev.cells[l.id];
+        for (const f of fresh) for (const l of p.layers) if (!out.has(l) && prev.cells[l.id]) f.cells[l.id] = prev.cells[l.id];
         F.splice(b, 0, ...fresh);
       }
-      F.slice(a + 1, a + 1 + total).forEach((f, k) => { if (cells[k]) f.cells[layer.id] = cells[k]; else delete f.cells[layer.id]; f.v++; });
+      F.slice(a + 1, a + 1 + total).forEach((f, k) => {
+        for (const [l, cells] of out) { if (cells[k]) f.cells[l.id] = cells[k]; else delete f.cells[l.id]; }
+        f.v++;
+      });
       Doc.fi = a + 1;
     });
     UI.toast(`Drew ${total} in-between${total > 1 ? 's' : ''} for ${layer.name}. Draw over them to fix any part.`, 3600);
+  },
+
+  /* Two cells with exactly the same picture in the same place. */
+  same(A, B) {
+    if (A === B) return true;
+    const a = Doc.cloneCell(A), b = Doc.cloneCell(B);
+    if (!a || !b || a.x !== b.x || a.y !== b.y || a.canvas.width !== b.canvas.width || a.canvas.height !== b.canvas.height) return false;
+    const w = a.canvas.width, h = a.canvas.height;
+    return sameImageData(a.canvas.getContext('2d').getImageData(0, 0, w, h), b.canvas.getContext('2d').getImageData(0, 0, w, h));
   },
 
   /* ---------- making them ---------- */

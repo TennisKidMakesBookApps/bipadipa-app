@@ -104,7 +104,7 @@ const Editor = {
     this.copyBtn = clipBtn('Copy', 'copy', () => Doc.copyFrames([Doc.fi]));
     const clipPair = h('div', { class: 'clip-pair', id: 'clip-pair' }, this.copyBtn, this.pasteBtn);
     $('.history-pair').before(clipPair);
-    const syncPaste = () => { this.pasteBtn.disabled = !Doc.clip; this.pasteBtn.title = !Doc.clip ? 'Paste (copy a frame first)' : Doc.clip.kind === 'drawing' ? 'Paste the copied drawing' : 'Paste the copied frame'; };
+    const syncPaste = () => { this.pasteBtn.disabled = !Doc.clip; this.pasteBtn.title = !Doc.clip ? 'Paste (copy a frame first)' : Doc.clip.kind === 'drawing' || Doc.clip.kind === 'group' ? 'Paste the copied drawing' : 'Paste the copied frame'; };
     Bus.on('clipboard', syncPaste); syncPaste();
     let copyRaf = 0; // nothing drawn on this frame: nothing to copy
     const syncCopy = () => { if (copyRaf) return; copyRaf = requestAnimationFrame(() => {
