@@ -35,8 +35,10 @@ const MegaPlus = {
   },
   colours() {
     if (!Doc.p) return;
+    const p = Doc.p;
     const prog = UI.progress('Finding the colours');
     setTimeout(() => {
+      if (Doc.p !== p || !Mega.on()) { prog.close(); return; }
       let list;
       try { list = this.usedColours(); } finally { prog.close(); }
       const names = (Doc.p.settings.mega && Doc.p.settings.mega.palette) || {};
@@ -46,7 +48,13 @@ const MegaPlus = {
         const inp = h('input', { type: 'color', value: c.hex, class: 'mg-color', title: 'Change this colour everywhere' });
         inp.addEventListener('change', () => { if (inp.value.toLowerCase() !== c.hex) { m.close(); this.recolour(c.rgb, inp.value, layerOnly ? Doc.layer : null); } });
         const nm = h('input', { class: 'inp mg-pname', value: names[c.hex] || '', placeholder: 'name (Skin, Shirt…)', maxlength: 20 });
-        nm.addEventListener('change', () => { const s = Doc.p.settings, mega = { ...(s.mega || {}) }; mega.palette = { ...(mega.palette || {}), [c.hex]: nm.value.trim() || undefined }; s.mega = mega; Doc.markDirty(); });
+        nm.addEventListener('change', () => {
+          if (Doc.p !== p || !Mega.on()) return;
+          const name = nm.value.trim(), s = p.settings, palette = { ...s.mega?.palette };
+          if (name === (palette[c.hex] || '')) return;
+          if (name) palette[c.hex] = name; else delete palette[c.hex];
+          Doc.change('Name linked colour', () => { s.mega = { ...s.mega, palette }; });
+        });
         return h('div', { class: 'mg-pal-row' }, h('span', { class: 'mg-pal-sw', style: { background: c.hex } }), inp, nm,
           h('button', { class: 'btn small', title: 'Draw with this colour', onclick: () => { ColorPicker.set(c.hex); UI.toast('Drawing colour: ' + (names[c.hex] || c.hex)); } }, 'Use'));
       }) : [h('p', { class: 'mg-note' }, 'Nothing is drawn yet.')]));
@@ -64,6 +72,19 @@ const MegaPlus = {
     for (const f of p.frames) for (const l of layer ? [layer] : p.layers) {
       const c = f.cells[l.id];
       if (!c || !c.canvas || map.has(c)) continue;
+      const vector = MegaVector.data(c);
+      if (vector) {
+        let any = false;
+        const strokes = vector.strokes.map((stroke) => {
+          const from = Color.hexToRgb(stroke.color);
+          if (Math.abs(from.r - rgb[0]) + Math.abs(from.g - rgb[1]) + Math.abs(from.b - rgb[2]) > tol) return stroke;
+          any = true;
+          return { ...stroke, color: hex };
+        });
+        map.set(c, any ? MegaVector.raster({ ...vector, strokes }) : c);
+        if (any) changed++;
+        continue;
+      }
       const w = c.canvas.width, hh = c.canvas.height, src = c.canvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, hh), d = src.data;
       let any = false;
       for (let i = 0; i < d.length; i += 4) {
@@ -93,25 +114,39 @@ const MegaPlus = {
     if (hit) return Promise.resolve(hit);
     return new Promise((res) => {
       const img = new Image();
-      img.onload = () => { const c = createCanvas(img.width, img.height); c.getContext('2d').drawImage(img, 0, 0); const cell = new Cell(c, sw.x, sw.y); this.cells.set(sw.id, cell); res(cell); };
+      img.onload = () => {
+        const c = createCanvas(img.width, img.height);
+        c.getContext('2d').drawImage(img, 0, 0);
+        const cell = MegaVector.restore(new Cell(c, sw.x, sw.y), sw.vector);
+        this.cells.set(sw.id, cell);
+        res(cell);
+      };
       img.onerror = () => res(null);
       img.src = sw.data;
     });
   },
   /* keep the drawing on layer l, frame i as a swap */
-  keepSwap(l, i, name) {
-    const c = Doc.cloneCell(Doc.p.frames[i].cells[l.id]);
-    if (!c || !trimBounds(c.canvas)) { UI.toast('Nothing is drawn on this frame to keep'); return null; }
+  makeSwap(l, cell, name) {
+    const c = Doc.cloneCell(cell);
+    if (!c || !trimBounds(c.canvas)) return null;
     const sw = { id: uid(), name: name || 'Drawing ' + ((l.swaps || []).length + 1), data: c.canvas.toDataURL('image/png'), x: c.x, y: c.y };
+    const vector = MegaVector.data(c);
+    if (vector) sw.vector = vector;
     this.cells.set(sw.id, c);
+    return sw;
+  },
+  keepSwap(l, i, name) {
+    const sw = this.makeSwap(l, Doc.p.frames[i].cells[l.id], name);
+    if (!sw) { UI.toast('Nothing is drawn on this frame to keep'); return null; }
     Doc.change('Keep drawing', () => { l.swaps = [...(l.swaps || []), sw]; });
     return sw;
   },
   /* put a swap on frame i (shares the drawing with the frame before when that one shows the same swap) */
   async putSwap(l, i, sw, label = 'Put drawing') {
+    const p = Doc.p, frame = p.frames[i];
     const cell = await this.swapCell(sw);
-    if (!cell) return;
-    Doc.change(label, () => { Doc.p.frames[i].cells[l.id] = Doc.cloneCell(cell); Doc.p.frames[i].v++; });
+    if (!cell || Doc.p !== p || !p.layers.includes(l) || !p.frames.includes(frame)) return;
+    Doc.change(label, () => { frame.cells[l.id] = Doc.cloneCell(cell); frame.v++; });
   },
   /* The Mega panel's Drawings tab: this layer's kept drawings; tap one to put it on this frame. */
   swapsBody(l) {
@@ -163,12 +198,14 @@ const MegaPlus = {
   },
   async runLipSync(mouth, clip, choice) {
     const p = Doc.p, buf = await AudioEngine.decode(clip.asset);
+    if (Doc.p !== p || !Mega.on() || !p.layers.includes(mouth)) return;
     if (!buf) { UI.alert('Lip-sync', 'That sound could not be read.'); return; }
     const shapes = this.listen(buf, clip, p.fps);
     const byId = new Map(mouth.swaps.map((s) => [s.id, s]));
     const fallback = (k) => choice[k] || choice.B || choice.X || choice.D || Object.values(choice).find(Boolean);
     const cells = new Map();
     for (const k of new Set(shapes.map((s) => s.k))) { const id = fallback(k), sw = id && byId.get(id); if (sw) cells.set(k, await this.swapCell(sw)); }
+    if (Doc.p !== p || !Mega.on() || !p.layers.includes(mouth)) return;
     if (!cells.size) { UI.alert('Lip-sync', 'Pick a drawing for at least one mouth shape.'); return; }
     Doc.change('Lip-sync', () => {
       const starts = Doc.starts();
@@ -222,26 +259,36 @@ const MegaPlus = {
   },
 
   /* ---------- Xsheet ---------- */
-  xsheet() {
-    const p = Doc.p;
-    if (!p || !Mega.on()) return;
-    Player.stop();
-    if (Doc.active && !Tools.strokeActive) { Doc.compact(Doc.active); Doc.active = null; }
+  exposureData(p) {
     const cols = p.layers.filter((l) => l.kind !== 'group' && !l.rig).reverse();
-    const selected = cols.includes(Doc.layer) ? Doc.layer : cols[0];
     const nums = new Map(); // layer id → Map(cell → number)
     for (const l of cols) {
       const m = new Map();
       for (const f of p.frames) { const c = f.cells[l.id]; if (c && c.canvas && !m.has(c)) m.set(c, m.size + 1); }
       nums.set(l.id, m);
     }
+    return { cols, nums };
+  },
+  exposureAt(p, nums, l, i) {
+    const c = p.frames[i].cells[l.id];
+    const number = nums.get(l.id).get(c);
+    const held = !!number && i > 0 && p.frames[i - 1].cells[l.id] === c;
+    return { number, held, label: held ? '|' : number ? String(number) : '' };
+  },
+  xsheet() {
+    const p = Doc.p;
+    if (!p || !Mega.on()) return;
+    Player.stop();
+    if (Doc.active && !Tools.strokeActive) { Doc.compact(Doc.active); Doc.active = null; }
+    const { cols, nums } = this.exposureData(p);
+    const selected = cols.includes(Doc.layer) ? Doc.layer : cols[0];
     const head = h('tr', null, h('th', null, 'Frame'), ...cols.map((l) => h('th', { title: l.name }, l.name)));
     const rows = p.frames.map((f, i) => h('tr', { class: i === Doc.fi ? 'on' : '' }, h('th', null, String(i + 1) + (f.hold > 1 ? ' ×' + f.hold : '')),
       ...cols.map((l) => {
-        const c = f.cells[l.id], n = c && c.canvas ? nums.get(l.id).get(c) : null, same = n && i > 0 && p.frames[i - 1].cells[l.id] === c;
-        return h('td', { class: (n ? 'has' : '') + (same ? ' held' : ''), tabindex: i === Doc.fi && l === selected ? 0 : -1,
-          'aria-label': l.name + ', frame ' + (i + 1) + (n ? ', drawing ' + n : ', blank'),
-          onclick: (e) => this.xsheetCell(e.currentTarget, i, l, cols, nums, m) }, same ? '|' : n ? String(n) : '');
+        const { number, held, label } = this.exposureAt(p, nums, l, i);
+        return h('td', { class: (number ? 'has' : '') + (held ? ' held' : ''), tabindex: i === Doc.fi && l === selected ? 0 : -1,
+          'aria-label': l.name + ', frame ' + (i + 1) + (number ? ', drawing ' + number : ', blank'),
+          onclick: (e) => this.xsheetCell(e.currentTarget, i, l, cols, nums, m) }, label);
       })));
     const table = h('table', { class: 'mg-xs' }, h('thead', null, head), h('tbody', null, ...rows));
     table.addEventListener('focusin', (e) => {
@@ -382,7 +429,8 @@ const MegaPlus = {
           frame.v++;
         }
       });
-      m.close(); sheet.close(); this.xsheet();
+      m.close();
+      if (sheet) { sheet.close(); this.xsheet(); }
     });
     refresh();
   },
@@ -414,27 +462,32 @@ const MegaPlus = {
       const nm = await UI.prompt(`New controller for "${grp.name}"`, grp.name + ' turn', 'Make it');
       if (nm == null) return;
       const c = { id: uid(), name: nm.trim() || 'Controller', groupId: grp.id, poses: [] };
-      this.setCtrls([...this.ctrlList(), c], 'New controller');
-      this.savePose(this.ctrlList().find((x) => x.id === c.id), grp, 'Pose 1');
+      this.savePose(c, grp, 'Pose 1', true);
       UI.toast('Saved Pose 1 from this frame. Change the character, then save the next pose.', 4000);
     } }, icon('dial'), g ? `New controller for "${(g.kind === 'group' ? g : Doc.groupOf(g) || g).name}"` : 'Pick a character first'));
     return body;
   },
   /* the character as it is on this frame: each layer's drawing (kept as a swap) and its move */
-  savePose(c, grp, name) {
-    const p = Doc.p, f = Doc.frame, parts = {}, pegs = {};
+  savePose(c, grp, name, create = false) {
+    const p = Doc.p, f = Doc.frame, parts = {}, pegs = {}, drawings = [];
+    if (!p?.layers.includes(grp)) return;
     const layers = grp.kind === 'group' ? [grp, ...p.layers.filter((x) => Doc.isUnder(x, grp))] : [grp];
     for (const l of layers) {
       if (l.peg || l.kind !== 'group') pegs[l.id] = Mega.pegAt(l, Doc.fi) || { ...Mega.PEG0 };
       if (l.kind === 'group' || l.rig) continue;
       const cell = f.cells[l.id];
       if (!cell || !cell.canvas) { parts[l.id] = null; continue; }
-      // reuse a swap that is this very drawing, else keep it as a new one
-      const sw = this.keepSwap(l, Doc.fi, name + ' (' + l.name + ')');
-      if (sw) parts[l.id] = sw.id;
+      const sw = this.makeSwap(l, cell, name + ' (' + l.name + ')');
+      if (sw) { parts[l.id] = sw.id; drawings.push([l, sw]); }
     }
-    const list = this.ctrlList().map((x) => (x.id === c.id ? { ...x, poses: [...x.poses, { name, parts, pegs }] } : x));
-    this.setCtrls(list, 'Save pose');
+    const list = this.ctrlList(), current = create ? c : list.find((item) => item.id === c.id);
+    if (!current) return;
+    const next = { ...current, poses: [...current.poses, { name, parts, pegs }] };
+    Doc.change(create ? 'New controller' : 'Save pose', () => {
+      for (const [layer, swap] of drawings) layer.swaps = [...(layer.swaps || []), swap];
+      const controllers = create ? [...list, next] : list.map((item) => item === current ? next : item);
+      p.settings.mega = { ...p.settings.mega, controllers };
+    });
   },
   preview(c, v) {
     const a = c.poses[Math.floor(v)], b = c.poses[Math.min(c.poses.length - 1, Math.ceil(v))], t = v - Math.floor(v);
@@ -451,17 +504,24 @@ const MegaPlus = {
   /* put the controller's value on this frame: drawings from the nearest pose, moves blended (keys on this frame) */
   async applyCtrl(c, v) {
     Mega.previewMany = null;
-    const p = Doc.p, near = c.poses[Math.round(v)], a = c.poses[Math.floor(v)], b = c.poses[Math.min(c.poses.length - 1, Math.ceil(v))], t = v - Math.floor(v);
+    const request = this.ctrlRequest = Symbol();
+    const p = Doc.p, f = Doc.frame, fi = Doc.fi;
+    const near = c.poses[Math.round(v)], a = c.poses[Math.floor(v)], b = c.poses[Math.min(c.poses.length - 1, Math.ceil(v))], t = v - Math.floor(v);
     if (!near) return;
     const cells = {};
     for (const id in near.parts) {
       const l = p.layers.find((x) => x.id === id), sw = l && near.parts[id] && (l.swaps || []).find((s) => s.id === near.parts[id]);
       cells[id] = sw ? await this.swapCell(sw) : null;
     }
-    const fid = Mega.idOf(Doc.fi);
+    if (request !== this.ctrlRequest || Doc.p !== p || Doc.frame !== f || !Mega.on() || !this.ctrlList().includes(c)) {
+      Stage.dirty();
+      return;
+    }
     Doc.change('Controller', () => {
-      const f = Doc.frame;
-      for (const id in cells) { if (cells[id]) f.cells[id] = Doc.cloneCell(cells[id]); else delete f.cells[id]; }
+      for (const id in cells) {
+        if (!p.layers.some((layer) => layer.id === id)) continue;
+        if (cells[id]) f.cells[id] = Doc.cloneCell(cells[id]); else delete f.cells[id];
+      }
       f.v++;
       for (const id in a.pegs) {
         const l = p.layers.find((x) => x.id === id);
@@ -470,8 +530,8 @@ const MegaPlus = {
         for (const k in Mega.PEG0) o[k] = (A[k] ?? Mega.PEG0[k]) + ((B[k] ?? Mega.PEG0[k]) - (A[k] ?? Mega.PEG0[k])) * t;
         const moved = o.x || o.y || o.s !== 1 || o.r || o.b;
         if (!moved && !l.peg) continue;
-        const peg = l.peg ? { ...l.peg, keys: { ...l.peg.keys } } : Mega.newPeg(l, Doc.fi);
-        peg.keys[fid] = { ...peg.keys[fid], ...o, e: peg.keys[fid]?.e || 'smooth' };
+        const peg = l.peg ? { ...l.peg, keys: { ...l.peg.keys } } : Mega.newPeg(l, fi);
+        peg.keys[f.id] = { ...peg.keys[f.id], ...o, e: peg.keys[f.id]?.e || 'smooth' };
         l.peg = peg;
       }
     });

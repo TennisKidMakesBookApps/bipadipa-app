@@ -158,6 +158,10 @@ const Stage = {
     });
   },
   buildLive() {
+    if (Mega.on()) {
+      const vector = MegaVector.live();
+      if (vector) return vector;
+    }
     const f = Selection.floating;
     if (!Tools.strokeActive && !f) return null;
     if (f && f.parts.length > 1) { // a closed group: each of its layers shows its own part of the selection
@@ -199,7 +203,11 @@ const Stage = {
     const o = p.settings.onion, onion = o.on && !Player.playing;
     if (onion && !o.above) Render.drawOnion(c);
     Rig.onStage = true; // a character being set up shows its rest pose here (never in exports)
-    try { Render.drawLayers(c, Doc.frame, this.buildLive(), null, { cam, fade: !!Prefs.d.lightTable && Mega.on() && !Player.playing }); } finally { Rig.onStage = false; }
+    let live;
+    try {
+      live = this.buildLive();
+      Render.drawLayers(c, Doc.frame, live, null, { cam, fade: !!Prefs.d.lightTable && Mega.on() && !Player.playing });
+    } finally { Rig.onStage = false; }
     Reference.drawTrace(c, true);
     if (onion && o.above) Render.drawOnion(c);
 
@@ -220,6 +228,7 @@ const Stage = {
     v.imageSmoothingEnabled = this.zoom < 2;
     v.imageSmoothingQuality = 'high';
     v.drawImage(this.comp, 0, 0);
+    if (Mega.on()) MegaPanel.renderCamera(live);
   },
   renderOverlay() {
     this.needOver = false;
@@ -364,7 +373,7 @@ const Stage = {
     }
     if (this.mode) return;
     if (Player.playing) Player.stop();
-    const touchPan = e.pointerType === 'touch' && Prefs.d.stylusOnly;
+    const touchPan = e.pointerType === 'touch' && Prefs.d.stylusOnly && !(Mega.on() && Tools.cur?.touchEdits);
     if (e.button === 1 || Keys.space || Tools.id === 'hand' || touchPan) {
       this.mode = 'pan';
       // a finger only starts moving the drawing after it really moves (a resting hand jiggles a little)

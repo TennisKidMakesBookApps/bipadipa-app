@@ -277,6 +277,7 @@ const Doc = {
       bg: { color: p.bg.color, transparent: p.bg.transparent, fit: p.bg.fit, blob: p.bg.blob || null },
       layers: p.layers.map((l) => (l.rig ? { ...l, rig: Rig.toData(l.rig) } : { ...l })),
       frames, audio: { tracks: p.audio.tracks }, settings: p.settings,
+      ...MegaVector.serialized(p),
       ref: p.ref ? { blob: p.ref.blob, mode: p.ref.mode, opacity: p.ref.opacity, above: !!p.ref.above, x: p.ref.x, y: p.ref.y, s: p.ref.s, hidden: !!p.ref.hidden } : null,
     };
   },
@@ -337,9 +338,9 @@ const Doc = {
     if (!cell || !cell.canvas) return null;
     if (cell.full) {
       const b = trimBounds(cell.canvas);
-      return b ? new Cell(cropCanvas(cell.canvas, b.x, b.y, b.w, b.h), b.x, b.y) : null;
+      return b ? MegaVector.copy(cell, new Cell(cropCanvas(cell.canvas, b.x, b.y, b.w, b.h), b.x, b.y)) : null;
     }
-    return new Cell(copyCanvas(cell.canvas), cell.x, cell.y);
+    return MegaVector.copy(cell, new Cell(copyCanvas(cell.canvas), cell.x, cell.y));
   },
   cloneFrame(f) {
     const n = this.newFrame();
@@ -801,6 +802,12 @@ const Doc = {
         const cell = f.cells[k];
         if (done.has(cell)) { const n = done.get(cell); if (n) f.cells[k] = n; else delete f.cells[k]; continue; }
         if (!cell || !cell.canvas) { done.set(cell, null); delete f.cells[k]; continue; }
+        const vector = MegaVector.resize(cell, nw, nh, s, dx, dy);
+        if (vector !== undefined) {
+          if (vector) f.cells[k] = vector; else delete f.cells[k];
+          done.set(cell, vector);
+          continue;
+        }
         // only the drawing's own box is redrawn (fast even for long animations); parts outside the new canvas are cut off
         const rx = dx + cell.x * s, ry = dy + cell.y * s, rw = cell.canvas.width * s, rh = cell.canvas.height * s;
         const r = rectClip({ x: rx, y: ry, w: rw, h: rh }, nw, nh);
@@ -820,6 +827,7 @@ const Doc = {
       const pl = l.rig.place;
       l.rig.place = { x: dx + pl.x * s, y: dy + pl.y * s, s: pl.s * s };
     }
+    for (const l of p.layers) if (l.deform) MegaDeform.resize(l, s, dx, dy);
     p.width = nw; p.height = nh;
     Stage.setupDoc();
   },

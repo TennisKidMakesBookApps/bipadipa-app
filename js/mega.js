@@ -82,7 +82,7 @@ const Mega = {
   hasTiming(frameId) {
     const scene = Doc.p.settings.mega;
     return !!(scene?.markers?.[frameId] || scene?.camera?.keys?.[frameId] ||
-      Doc.p.layers.some((layer) => layer.peg?.keys?.[frameId]));
+      Doc.p.layers.some((layer) => layer.peg?.keys?.[frameId] || layer.deform?.keys?.[frameId]));
   },
   /* The keys of a track in frame order: [{ i, k }] */
   keyList(track) {
@@ -136,8 +136,7 @@ const Mega = {
   /* Everything that moves a layer on frame fi: the camera (for its depth), its groups' pegs (outer first), its own. */
   matrix(l, fi, cam) {
     let M = cam ? this.camMatrix(cam, this.depthOf(l)) : null;
-    const chain = [...Doc.ancestors(l)].reverse();
-    chain.push(l);
+    const chain = MegaNetwork.pegChain(l);
     for (const g of chain) {
       if (!g.peg && !(this.preview && this.preview.owner === g) && !(this.previewMany && this.previewMany.has(g.id))) continue;
       const P = this.pegMatrix(g, fi);
@@ -146,20 +145,20 @@ const Mega = {
     return M;
   },
   /* the camera the stage shows now (null = the whole drawing) */
-  stageCam() { return Player.playing || (this.on() && Prefs.d.camView) ? this.camAt(Doc.fi) : null; },
+  stageCam() { return Player.playing || (this.on() && Prefs.d.camView && Tools.id !== 'camera') ? this.camAt(Doc.fi) : null; },
   /* Stage pointer → the current layer's own pixels (drawing tools on a moved layer draw where you see it). */
   toLayer(x, y) {
     const l = Doc.layer;
     if (!l) return { x, y };
     const M = this.matrix(l, Doc.fi, this.stageCam());
-    if (!M) return { x, y };
-    const q = M.inverse().transformPoint(new DOMPoint(x, y));
-    return { x: q.x, y: q.y };
+    const q = M ? M.inverse().transformPoint(new DOMPoint(x, y)) : { x, y };
+    return (l.deform && MegaDeform.map(l, Doc.fi, q.x, q.y, true)) || { x: q.x, y: q.y };
   },
   fromLayer(x, y) {
     const l = Doc.layer, M = l && this.matrix(l, Doc.fi, this.stageCam());
-    if (!M) return { x, y };
-    const q = M.transformPoint(new DOMPoint(x, y));
+    const moved = (l?.deform && MegaDeform.map(l, Doc.fi, x, y)) || { x, y };
+    if (!M) return moved;
+    const q = M.transformPoint(new DOMPoint(moved.x, moved.y));
     return { x: q.x, y: q.y };
   },
   /* the row a Move works on: a closed group, else the layer */
@@ -338,7 +337,7 @@ const Mega = {
 
 /* ---------- the Move tool (pegs) ---------- */
 Tools.def({
-  id: 'peg', name: 'Move', icon: 'move', hidden: true, mega: true, docSpace: true,
+  id: 'peg', name: 'Move', icon: 'move', hidden: true, mega: true, docSpace: true, touchEdits: true,
   down(p) {
     const t = Mega.target();
     if (!t) return;
@@ -350,7 +349,10 @@ Tools.def({
     if (Math.hypot(piv.x - p.sx, piv.y - p.sy) <= R) mode = 'pivot';
     else if (far && Math.hypot(far.x - p.sx, far.y - p.sy) <= R) mode = 'bend';
     const v0 = Mega.pegAt(t, Doc.fi) || { ...Mega.PEG0 };
-    this.d = { t, mode, p0: p, v0: { ...v0 }, peg: box.peg, pivot: box.pivot, B, moved: false };
+    const world = Mega.matrix(t, Doc.fi, Mega.stageCam()), local = Mega.pegMatrix(t, Doc.fi);
+    const upstream = world && (local ? world.multiply(local.inverse()) : world);
+    this.d = { t, mode, p0: p, v0: { ...v0 }, peg: box.peg, pivot: box.pivot, B,
+      inverse: upstream?.inverse(), moved: false };
   },
   /* the dot for bending: at the far end of the drawing from the pivot */
   bendDot(box) {
@@ -365,7 +367,11 @@ Tools.def({
     if (!d.moved && Math.hypot(p.sx - d.p0.sx, p.sy - d.p0.sy) < 3) return;
     d.moved = true;
     const v = { ...d.v0 }, pv = d.pivot;
-    if (d.mode === 'move') { v.x = d.v0.x + (p.x - d.p0.x); v.y = d.v0.y + (p.y - d.p0.y); }
+    if (d.mode === 'move') {
+      const dx = p.x - d.p0.x, dy = p.y - d.p0.y, M = d.inverse;
+      v.x = d.v0.x + (M ? M.a * dx + M.c * dy : dx);
+      v.y = d.v0.y + (M ? M.b * dx + M.d * dy : dy);
+    }
     else if (d.mode === 'turn') {
       let a = d.v0.r + (Math.atan2(p.y - pv.y, p.x - pv.x) - Math.atan2(d.p0.y - pv.y, d.p0.x - pv.x)) * 180 / Math.PI;
       if (p.shift) a = Math.round(a / 15) * 15;
@@ -398,7 +404,6 @@ Tools.def({
       return;
     }
     if (!d.moved || !pv) { Stage.dirty(); return; }
-    if (!d.t.peg) Doc.change('Move layer', () => { d.t.peg = { ...d.peg, keys: {} }; });
     Mega.setPegKey(d.t, Doc.fi, pv.v);
   },
   cancel() { this.d = null; Mega.preview = null; Stage.dirty(); },
@@ -423,7 +428,7 @@ Tools.def({
 
 /* ---------- the Camera tool ---------- */
 Tools.def({
-  id: 'camera', name: 'Camera', icon: 'camera', hidden: true, mega: true, docSpace: true,
+  id: 'camera', name: 'Camera', icon: 'camera', hidden: true, mega: true, docSpace: true, touchEdits: true,
   down(p) {
     const v0 = Mega.camAt(Doc.fi) || Mega.CAM0(), pts = Mega.camCorners(v0);
     this.d = { mode: Mega.hitBox(p, pts), p0: p, v0: { ...v0 }, moved: false };

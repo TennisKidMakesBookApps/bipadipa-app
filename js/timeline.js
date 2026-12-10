@@ -610,7 +610,7 @@ const Timeline = {
     view.button.classList.toggle('join-l', joinL);
     view.button.classList.toggle('join-r', joinR);
     // Mega Studio: a ◆ where this row has a move key
-    view.button.classList.toggle('mg-key', Mega.on() && !!(row.layer.peg && Mega.keyAt(row.layer.peg, fi)));
+    view.button.classList.toggle('mg-key', Mega.on() && !!(Mega.keyAt(row.layer.peg, fi) || Mega.keyAt(row.layer.deform, fi)));
     if (row.layer.rig) { this.renderRigCell(row, fi, view); return; }
     if (row.layer.kind === 'group') { this.renderGroupCell(row, fi, view); return; }
     const hasDrawing = !!drawing?.canvas;

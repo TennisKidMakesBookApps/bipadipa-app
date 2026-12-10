@@ -29,7 +29,7 @@ html.lefty #editor.mega.mp-closed .mp-open { right: auto; left: calc(var(--rail-
 .mp-who b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 14.5px var(--font-d); color: var(--ink); }
 .mp-who .mp-frame { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--ink-2); font: 650 11.5px var(--font); font-variant-numeric: tabular-nums; }
 .mp-hide { width: 36px; height: 36px; flex: none; }
-.mp-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 0 10px 10px; border-bottom: 1px solid var(--line); }
+.mp-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; padding: 0 10px 10px; border-bottom: 1px solid var(--line); }
 .mp-tab { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 2px 6px; border-radius: 11px; color: var(--ink-2); font: 650 11px var(--font); }
 .mp-tab .ic { width: 20px; height: 20px; }
 .mp-tab.on { background: var(--flag); color: var(--flag-ink); }
@@ -125,10 +125,105 @@ html.lefty #editor.mega.mp-closed .mp-open { right: auto; left: calc(var(--rail-
 }
 html.lefty #megapanel .mp-divider { left: auto; right: -4px; }
 #megapanel .mp-divider::after { content: ''; position: absolute; inset: 0 3px; }
-#megapanel .mp-divider:is(:hover,:focus-visible,:active)::after { background: var(--flag); }
+#megapanel .mp-divider:is(:focus-visible,:active)::after { background: var(--flag); }
+@media (hover: hover) { #megapanel .mp-divider:hover::after { background: var(--flag); } }
 @media (orientation: portrait) and (min-width: 601px) {
   #megapanel .mp-divider, html.lefty #megapanel .mp-divider { inset: -4px 0 auto; width: auto; height: 9px; cursor: ns-resize; }
   #megapanel .mp-divider::after { inset: 3px 0; }
+}
+
+/* The drawing canvas, the rendered camera and the inspector have their own work areas. */
+#editor.mega .mp-drawing-label {
+  position: absolute; z-index: 2; inset: 8px auto auto calc(var(--rail-width) + 8px); pointer-events: none;
+  padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel);
+  color: var(--ink-2); font: 650 12px var(--font); white-space: nowrap;
+}
+#editor.mega .mp-camera {
+  display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; flex: none;
+  gap: 4px; padding: 4px 10px 9px; border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+#editor.mega .mp-camera-head, #editor.mega .mp-exposure-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+#editor.mega .mp-camera-head h2 {
+  display: flex; align-items: center; gap: 7px; margin: 0;
+  color: var(--ink); font: 650 13px var(--font-d); white-space: nowrap;
+}
+#editor.mega .mp-camera-head .ic, #editor.mega .mp-exposure-open .ic { color: var(--flag); width: 16px; height: 16px; flex: none; }
+#editor.mega .mp-camera-edit {
+  flex: none; min-height: 35px; padding: 0 8px; border-radius: 7px; background: var(--panel-2); color: var(--ink);
+  font: 650 11px var(--font);
+}
+#editor.mega .mp-camera-screen {
+  display: grid; place-items: center; height: clamp(64px, 16vh, 172px); min-width: 0; min-height: 0;
+  overflow: hidden; border: 1px solid var(--line-2); border-radius: 8px; background: var(--desk);
+}
+#editor.mega .mp-camera-screen canvas { display: block; max-width: 100%; max-height: 100%; background-color: #fff; }
+#editor.mega .mp-hide, #editor.mega .mp-views { min-height: 40px; }
+#editor.mega .mp-key { min-height: 40px; }
+
+/* Keep the timeline transport spanning both the horizontal tracks and vertical exposures. */
+#editor.mega #timeline {
+  display: grid; grid-template-columns: minmax(0, 1fr) clamp(192px, 25vw, 320px);
+  grid-template-rows: auto auto;
+}
+#editor.mega #tl-controls { grid-area: 1 / 1 / 2 / -1; }
+#editor.mega #tl-scroll { grid-area: 2 / 1; min-width: 0; min-height: 154px; }
+#editor.mega .mp-exposure {
+  grid-area: 2 / 2; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  height: 0; min-height: 100%; min-width: 0; overflow: hidden;
+  border: solid var(--line); border-width: 1px 0 0 1px; background: var(--panel);
+}
+#editor.mega .mp-exposure-head { padding: 1px 4px 1px 5px; }
+#editor.mega .mp-exposure-head .ib { flex: none; width: 36px; height: 36px; }
+#editor.mega .mp-exposure-head .ib .ic { width: 17px; height: 17px; }
+#editor.mega .mp-exposure-open {
+  display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 5px;
+  color: var(--ink); text-align: left; white-space: nowrap; font: 650 12px var(--font-d);
+}
+#editor.mega .mp-exposure-open .ic:last-child { width: 13px; height: 13px; color: var(--ink-2); }
+#editor.mega .mp-exposure-scroll {
+  position: relative; overflow: auto; touch-action: none; overscroll-behavior: contain;
+  scrollbar-width: thin; border-top: 1px solid var(--line);
+}
+#editor.mega .mp-exposure-empty { margin: 0; padding: 10px; color: var(--ink-2); font-size: 12px; }
+#editor.mega .mp-exposure-table {
+  min-width: 100%; border-spacing: 0; text-align: center; color: var(--ink-2);
+  font: 600 12px var(--font); font-variant-numeric: tabular-nums;
+}
+#editor.mega .mp-exposure-table :is(th, td) { border: solid var(--line); border-width: 0 1px 1px 0; padding: 0; }
+#editor.mega .mp-exposure-table thead { position: sticky; top: 0; z-index: 3; }
+#editor.mega .mp-exposure-table th { background: var(--panel-2); }
+#editor.mega .mp-exposure-table th:first-child { position: sticky; left: 0; z-index: 1; min-width: 47px; padding: 0 4px; }
+#editor.mega .mp-exposure-table button {
+  display: block; width: 100%; min-width: 55px; max-width: 105px; margin: auto; min-height: 32px;
+  padding: 0 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#editor.mega .mp-exposure-table .on > :is(th, td), #editor.mega .mp-exposure-table th.on { background: var(--flag-soft); color: var(--ink); }
+#editor.mega .mp-exposure-table .on > th { background: var(--panel-2); color: var(--flag); }
+#editor.mega .mp-exposure-table .mp-exposure-current button { color: var(--flag); box-shadow: inset 0 0 0 1px var(--flag); }
+#editor.mega .mp-exposure-table .held { color: var(--ink-3); }
+
+@media (pointer: coarse) {
+  #editor.mega .mp-tab, #editor.mega .mp-key, #editor.mega .mp-hide, #editor.mega .mp-views,
+  #editor.mega .mp-exposure-head button, #editor.mega .mp-camera-edit { min-height: 44px; }
+  #editor.mega .mp-exposure-table button { min-height: 34px; }
+}
+@media (orientation: portrait) and (min-width: 601px) {
+  #editor.mega:not(.mp-closed) #megapanel {
+    display: grid; grid-template-columns: minmax(0, 34%) minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+  #editor.mega #megapanel .mp-camera { grid-area: 1 / 1 / -1 / 2; border: solid var(--line); border-width: 0 1px 0 0; }
+  #editor.mega #megapanel .mp-camera-screen { height: auto; }
+  #editor.mega #megapanel :is(.mp-head, .mp-tabs, .mp-body) { grid-column: 2; min-width: 0; }
+  #editor.mega #megapanel .mp-body > :only-child { grid-column: 1 / -1; }
+  #editor.mega #megapanel .mp-tab { flex-direction: column; gap: 3px; }
+}
+@media (max-width: 600px) {
+  #editor.mega .mp-drawing-label { left: 8px; }
+  #editor.mega #timeline { grid-template-columns: minmax(0, 1fr) 148px; }
+  #editor.mega .mp-exposure-open { font-size: 11px; }
+  #editor.mega .mp-exposure-open .ic:first-child { display: none; }
 }
 @media (max-width: 600px) { #megapanel .mp-divider { display: none; } }
 #editor.mega .mp-ruler-marker {

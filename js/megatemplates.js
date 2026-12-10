@@ -49,7 +49,7 @@ const MegaTemplates = {
       const ancestors = Doc.ancestors(layer);
       if ((root && layer !== root && !ancestors.includes(root)) || !layer.visible ||
           ancestors.some((g) => !g.visible || g.rig) || (Doc.isGroup(layer) && !layer.rig)) return [];
-      const simple = !layer.rig && !layer.peg && !ancestors.some((g) => g.peg) &&
+      const simple = !layer.rig && !layer.deform && !MegaNetwork.pegChain(layer).some((row) => row.peg) &&
         !layer.particles && !Object.values(layer.fx || {}).some((fx) => fx && fx.on);
       const opacity = simple ? ancestors.reduce((a, g) => a * g.opacity, layer.opacity) : 1;
       return [{ layer, simple, opacity, name: layer.name, blend: layer.blend || 'source-over' }];

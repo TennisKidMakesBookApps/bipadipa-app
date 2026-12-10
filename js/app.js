@@ -241,7 +241,11 @@ const Editor = {
       // A drawing stretched over several frames is stored once; those frames share one Cell again.
       const shared = new Map();
       const cellFor = (cid, rec) => {
-        if (!shared.has(cid)) shared.set(cid, blobToCanvas(rec.blob).then((c) => { const cell = new Cell(c, rec.x, rec.y, cid); cell.saved = cell.version; return cell; }));
+        if (!shared.has(cid)) shared.set(cid, blobToCanvas(rec.blob).then((c) => {
+          const cell = new Cell(c, rec.x, rec.y, cid);
+          cell.saved = cell.version;
+          return MegaVector.restore(cell, meta.vectorCells?.[cid]);
+        }));
         return shared.get(cid);
       };
       for (let i = 0; i < jobs.length; i += 16) {

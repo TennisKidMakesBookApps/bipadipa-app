@@ -1,9 +1,10 @@
 .modal.mc-dialog {
-  width: min(720px, calc(100vw - 24px));
+  width: min(780px, 100%);
+  max-height: calc(100dvh - 32px);
 }
 .mc-dialog .mc-channels-body {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 .mc-dialog .mc-pair,
 .mc-dialog .mc-data,
@@ -14,13 +15,20 @@
   gap: 10px;
 }
 .mc-dialog .mc-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.mc-dialog .mc-nav { grid-template-columns: auto minmax(72px, 108px) auto; justify-content: center; }
-.mc-dialog .mc-data { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+.mc-dialog .mc-nav { grid-template-columns: auto minmax(116px, 164px) auto; justify-content: center; }
+.mc-dialog .mc-data { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; }
 .mc-dialog .mc-retime {
-  grid-template-columns: minmax(120px, 1fr) auto auto;
-  padding-top: 14px;
+  grid-template-columns: minmax(114px, 1fr) auto auto auto auto;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+.mc-dialog .mc-graph {
+  display: grid;
+  gap: 6px;
+}
+.mc-dialog .mc-zoom { display: flex; align-items: center; gap: 6px; }
+.mc-dialog .mc-range { margin-right: auto; color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.mc-dialog .mc-zoom .btn { width: auto; }
 .mc-dialog .mc-field {
   display: grid;
   min-width: 0;
@@ -28,33 +36,65 @@
   color: var(--ink-2);
   font: 600 12px/1.3 var(--font);
 }
-.mc-dialog .mc-input-wrap { position: relative; display: flex; align-items: center; }
+.mc-dialog .mc-stepper { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 3px; }
+.mc-dialog .mc-stepper > .inp { padding-inline: 4px; text-align: center; appearance: textfield; }
+.mc-dialog .mc-stepper > .inp::-webkit-inner-spin-button { appearance: none; }
+.mc-dialog .mc-input-wrap { position: relative; display: flex; align-items: center; min-width: 0; }
 .mc-dialog .mc-input-wrap .inp { padding-right: 44px; }
 .mc-dialog .mc-unit { position: absolute; right: 12px; font-size: 12px; pointer-events: none; }
 .mc-dialog .mc-input-wrap input { appearance: textfield; }
 .mc-dialog .mc-input-wrap input::-webkit-inner-spin-button { appearance: none; }
 .mc-dialog .inp,
 .mc-dialog .btn { width: 100%; min-width: 0; min-height: 40px; }
-.mc-dialog .btn { padding-inline: 14px; }
+.mc-dialog .btn { padding-inline: 12px; }
+.mc-dialog .mc-step {
+  min-width: 36px;
+  display: inline-grid;
+  place-items: center;
+  padding-inline: 0;
+}
 .mc-dialog .mc-apply { background: var(--flag); color: var(--flag-ink); }
-.mc-dialog .mc-plot {
+.mc-dialog .mc-plot,
+.mc-dialog .mc-timing-plot {
   display: block;
   box-sizing: border-box;
   width: 100%;
-  height: clamp(150px, 26vh, 250px);
   background: var(--panel-2);
   border-radius: 12px;
   cursor: crosshair;
   touch-action: none;
 }
+.mc-dialog .mc-plot { height: clamp(150px, 30vh, 260px); }
+.mc-dialog .mc-timing-plot { height: auto; aspect-ratio: 560 / 260; }
 .mc-dialog .mc-plot:focus-visible { outline: 2px solid var(--flag); outline-offset: 2px; }
+.mc-dialog .mc-hint,
 .mc-dialog .mc-status { margin: 0; color: var(--ink-2); font-size: 12px; line-height: 1.5; }
-@media (max-width: 520px) {
+.modal.mc-curve-dialog { width: min(600px, 100%); }
+.mc-dialog .mc-curve-body { display: grid; gap: 12px; }
+.mc-dialog .mc-curve-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.mc-dialog .mc-curve-controls .sl { width: 100%; min-width: 0; }
+.mc-dialog .mc-curve-controls input[type=range] { min-width: 0; }
+@media (pointer: coarse) {
+  .mc-dialog .btn,
+  .mc-dialog .inp { min-height: 44px; }
+  .mc-dialog .mc-step { min-width: 42px; }
+}
+@media (max-width: 680px) {
   .mc-dialog .mc-channels-body { gap: 10px; }
   .mc-dialog .mc-data,
   .mc-dialog .mc-retime { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .mc-dialog .mc-data .mc-apply,
   .mc-dialog .mc-retime .mc-field { grid-column: 1 / -1; }
-  .mc-dialog .mc-nav { grid-template-columns: 1fr 64px 1fr; }
+}
+@media (max-width: 480px) {
+  .mc-dialog .m-body { padding-inline: 12px; }
+  .mc-dialog .mc-data,
+  .mc-dialog .mc-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mc-dialog .mc-data .mc-field,
+  .mc-dialog .mc-nav .mc-field { grid-column: 1 / -1; }
+  .mc-dialog .mc-nav .mc-field { grid-row: 1; }
+  .mc-dialog .mc-curve-controls { grid-template-columns: minmax(0, 1fr); }
+  .mc-dialog .mc-input-wrap .inp { padding-right: 34px; }
+  .mc-dialog .mc-unit { right: 8px; }
   .mc-dialog .btn { padding-inline: 6px; }
+  .mc-dialog .mc-step { padding-inline: 0; }
 }

@@ -1,0 +1,27 @@
+#editor.mega .mg-plane-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: stretch;
+  gap: 6px;
+}
+#editor.mega .mg-plane-layer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: auto;
+  min-height: 44px;
+  text-align: start;
+}
+#editor.mega .mg-plane-layer .ic { width: 17px; height: 17px; flex: none; }
+#editor.mega .mg-plane-layer > span { display: grid; gap: 2px; min-width: 0; }
+#editor.mega .mg-plane-layer b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#editor.mega .mg-plane-layer span span { font-size: 11px; font-variant-numeric: tabular-nums; }
+#editor.mega .mg-plane-row select { min-width: 0; min-height: 44px; }
+#editor.mega .mg-camera-controls .sl .sk { min-width: 4em; }
+#editor.mega .mg-camera-controls .sl .sv { min-width: 4.8em; white-space: nowrap; }
+@media (pointer: coarse) {
+  #editor.mega .mg-camera-controls .sl,
+  #editor.mega .mg-camera-controls .btn,
+  #editor.mega .mg-camera-controls .inp { min-height: 44px; }
+}

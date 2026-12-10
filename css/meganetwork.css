@@ -5,6 +5,7 @@
 .mn-dialog .m-body { padding: 0; min-height: 0; overflow: auto; }
 .mn-workspace {
   --mn-matte: #c18234;
+  --mn-peg: #728fff;
   display: flex; flex-direction: column; min-height: 0;
   color: var(--ink); font-family: var(--font);
 }
@@ -22,37 +23,60 @@
 }
 .mn-tools select { width: min(240px, 75%); }
 .mn-tools button { min-width: 36px; min-height: 36px; }
+.mn-status {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 14px; border-bottom: 1px solid var(--line);
+}
+.mn-status button[hidden] { display: none; }
+.mn-prompt { margin: 0; font: 550 12px/1.4 var(--font); color: var(--ink-2); }
 .mn-columns { display: grid; grid-template-columns: minmax(0, 1fr) 236px; height: clamp(225px, 55dvh, 470px); }
 .mn-board {
   overflow: auto; position: relative; overscroll-behavior: contain;
   background-color: var(--panel-2); background-image: radial-gradient(var(--line-2) .9px, transparent 1px);
-  background-size: 14px 14px; outline-offset: -2px; scrollbar-width: thin;
+  background-size: 14px 14px; outline-offset: -2px; scrollbar-width: thin; touch-action: none;
 }
 .mn-graph { position: relative; margin: 0 auto; }
 .mn-graph svg { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; }
-.mn-line, .mn-matte { fill: none; stroke: var(--ink-2); opacity: .67; stroke-width: 1.6px; }
+.mn-line, .mn-matte, .mn-peg { fill: none; stroke: var(--ink-2); opacity: .67; stroke-width: 1.6px; }
 .mn-line.mn-active { stroke: var(--flag); opacity: 1; stroke-width: 2.5px; }
-.mn-matte { stroke: var(--mn-matte); stroke-dasharray: 4 3; opacity: 1; stroke-width: 2.4px; }
+.mn-peg { stroke: var(--mn-peg); opacity: 1; stroke-width: 2.4px; }
+.mn-matte { stroke: var(--mn-matte); opacity: 1; stroke-width: 2.4px; }
+.mn-muted-wire { opacity: .68; stroke-dasharray: 4 4; }
 .mn-node {
-  position: absolute; display: grid; align-content: center; gap: 2px; text-align: left;
-  padding: 4px 12px 4px 16px; border: 1px solid var(--line-2); border-radius: 9px;
+  position: absolute; border: 1px solid var(--line-2); border-radius: 9px;
   background: var(--panel); color: var(--ink); font-family: var(--font);
 }
-.mn-node[aria-pressed="true"] { border: 2px solid var(--flag); padding-left: 15px; }
-.mn-node:focus-visible, .mn-workspace select:focus-visible { outline: 2px solid var(--flag); outline-offset: 2px; }
+.mn-node.mn-selected { outline: 2px solid var(--flag); outline-offset: 2px; }
+.mn-node-label {
+  display: grid; align-content: center; gap: 3px; width: 100%; min-height: 50px;
+  text-align: left; padding: 4px 12px; border-radius: 8px 8px 0 0; color: inherit;
+}
+.mn-node-label:focus-visible, .mn-socket:focus-visible, .mn-workspace select:focus-visible {
+  outline: 2px solid var(--flag); outline-offset: -3px;
+}
 .mn-node b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
 .mn-node small { font-size: 10px; line-height: 1; color: var(--ink-2); }
 .mn-node.mn-hidden { border-style: dashed; }
-.mn-port {
-  position: absolute; top: calc(50% - 4px); right: -5px; width: 8px; height: 8px;
-  border: 1px solid var(--panel); border-radius: 50%; background: var(--ink-2);
+.mn-ports {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line);
 }
+.mn-socket {
+  color: var(--ink); min-height: 47px; font: 650 11px var(--font);
+  display: grid; place-items: center; align-content: center; gap: 3px;
+}
+.mn-socket::after {
+  content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-2);
+}
+.mn-peg-socket::after { background: var(--mn-peg); }
+.mn-matte-socket::after { background: var(--mn-matte); }
+.mn-socket:disabled { opacity: .38; }
+.mn-socket.mn-ready { background: var(--panel-3, var(--panel-2)); outline: 1px solid var(--flag); outline-offset: -2px; }
+.mn-out-socket[aria-pressed="true"] { background: var(--flag); color: var(--flag-ink); border-radius: 0 0 7px; }
+.mn-out-socket[aria-pressed="true"]::after { background: currentColor; }
 .mn-node.mn-group { background: var(--panel-2); }
-.mn-node.mn-group .mn-port { border-radius: 2px; }
 .mn-node.mn-output { background: var(--flag); color: var(--flag-ink); }
-.mn-output .mn-port { right: auto; left: -5px; background: var(--flag); }
 .mn-output small { color: inherit; }
-.mn-node.mn-output[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 2px; }
+.mn-node.mn-output.mn-selected { outline-color: var(--ink); }
 .mn-inspector {
   min-width: 0; overflow: auto; border-left: 1px solid var(--line); padding: 14px;
   display: flex; align-items: stretch; flex-direction: column; gap: 10px;
@@ -73,7 +97,14 @@
 .mn-legend { border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 16px; padding: 8px 14px; }
 .mn-legend span { display: inline-flex; gap: 6px; align-items: center; font: 550 11px var(--font); color: var(--ink-2); }
 .mn-legend i { width: 21px; border-top: 2px solid var(--ink-2); }
-.mn-legend .mn-mask-key { border-top: 2px dashed var(--mn-matte); }
+.mn-legend .mn-mask-key { border-color: var(--mn-matte); }
+.mn-legend .mn-peg-key { border-color: var(--mn-peg); }
+.mn-docked .mn-tools { padding: 5px 0; }
+.mn-docked .mn-tools select { flex: 1; width: auto; }
+.mn-docked .mn-status, .mn-docked .mn-legend { padding-inline: 0; }
+.mn-docked .mn-columns { display: flex; flex-direction: column; height: auto; }
+.mn-docked .mn-board { height: clamp(165px, 25dvh, 270px); flex: none; margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; }
+.mn-docked .mn-inspector { overflow: visible; max-height: none; padding: 10px 0; border: 0; }
 @media (max-width: 650px) {
   .mn-columns { display: flex; flex-direction: column; height: auto; }
   .mn-board { height: clamp(128px, 31dvh, 235px); }

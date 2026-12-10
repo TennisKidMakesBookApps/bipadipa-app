@@ -35,7 +35,7 @@ const Render = {
       if (!shown) continue;
       const drawnByRig = anc.some((g) => g.rig && !Rig.flat(g));
       ctx.globalAlpha = l.opacity * anc.reduce((a, g) => a * g.opacity, 1) * (row && l !== row && !Doc.isUnder(l, row) ? 0.3 : 1);
-      ctx.globalCompositeOperation = l.blend || 'source-over';
+      ctx.globalCompositeOperation = opts.matteRoot === l ? 'source-over' : l.blend || 'source-over';
       if (l.kind === 'group') {
         if (l.rig && !drawnByRig && !Rig.flat(l)) {
           const M = Mega.matrix(l, fi, cam);
@@ -55,7 +55,7 @@ const Render = {
       // Mega Studio: moved by pegs / the camera, effects, particles, bending
       const M = Mega.matrix(l, fi, cam);
       if (M) { ctx.save(); ctx.transform(M.a, M.b, M.c, M.d, M.e, M.f); }
-      if (MegaFx.special(l, fi)) MegaFx.drawLayer(ctx, l, frame, fi, draw, { cam });
+      if (MegaFx.special(l, fi)) MegaFx.drawLayer(ctx, l, frame, fi, draw, { cam, live, matteStack: opts.matteStack });
       else draw(ctx);
       if (M) ctx.restore();
     }

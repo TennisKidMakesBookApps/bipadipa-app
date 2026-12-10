@@ -1,0 +1,76 @@
+#editor.mega .mv-controls,
+#editor.mega .mv-style,
+#editor.mega .mv-edit {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+#editor.mega .mv-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+#editor.mega .mv-controls button,
+#editor.mega .mv-controls .mv-field :is(input, select),
+#editor.mega .mv-style .sl {
+  min-height: 44px;
+}
+
+#editor.mega .mv-controls button {
+  justify-content: center;
+  padding: 6px;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+#editor.mega .mv-controls .mv-tools .ic {
+  flex-shrink: 0;
+}
+
+#editor.mega .mv-style .sl {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+#editor.mega .mv-style .sl input {
+  width: 100%;
+  min-width: 0;
+}
+
+#editor.mega .mv-field {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: .8rem;
+}
+
+#editor.mega .mv-field input[type='color'] {
+  width: 100%;
+  min-width: 44px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+#editor.mega .mv-field .sel {
+  width: 100%;
+  min-width: 0;
+}
+
+#editor.mega .mv-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
+  gap: 5px;
+}
+
+#editor.mega .mv-help {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: .8rem;
+  line-height: 1.4;
+}

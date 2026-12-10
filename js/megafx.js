@@ -27,6 +27,7 @@ const MegaFx = {
   special(l, fi) {
     if (l.particles) return true;
     if (l.fx) for (const k in l.fx) if (l.fx[k] && l.fx[k].on) return true;
+    if (typeof MegaDeform !== 'undefined' && MegaDeform.active(l, fi)) return true;
     const v = (l.peg || (Mega.preview && Mega.preview.owner === l)) && Mega.pegAt(l, fi);
     return !!(v && v.b);
   },
@@ -49,9 +50,14 @@ const MegaFx = {
     draw(tx);
     if (l.particles) this.particles(tx, l.particles, fi);
     const v = Mega.pegAt(l, fi);
-    let src = T;
-    if (v && v.b) { src = this.bend(T, l, v.b); }
     const fx = l.fx || {}, used = [];
+    let src = v && v.b ? this.bend(T, l, v.b) : T;
+    if (src !== T) used.push(src);
+    if (typeof MegaDeform !== 'undefined') {
+      const warped = MegaDeform.warp(src, l, fi);
+      if (warped !== src) used.push(warped);
+      src = warped;
+    }
     const on = (k) => fx[k] && fx[k].on;
     if (on('mask')) this.mask(src, l, frame, fi, fx.mask, opts);
     if (on('grad')) this.gradient(src, fx.grad);
@@ -67,7 +73,7 @@ const MegaFx = {
       ctx.drawImage(g, 0, 0); if (fx.glow.amt > 1) ctx.drawImage(g, 0, 0);
       ctx.globalCompositeOperation = op; ctx.globalAlpha = a;
     }
-    this.give(T, ...used, src !== T ? src : null);
+    this.give(T, ...used);
   },
 
   /* ---------- helpers ---------- */
@@ -125,6 +131,7 @@ const MegaFx = {
   },
   /* keep only what is over (or, inverted, not over) the drawing of the layer just below, in the same group */
   mask(src, l, frame, fi, m, opts) {
+    if (l.megaInputs?.matte) { MegaNetwork.drawMatte(src, l, frame, fi, m, opts); return; }
     const p = Doc.p, i = p.layers.indexOf(l);
     let below = null;
     for (let k = i - 1; k >= 0; k--) { const b = p.layers[k]; if (b.parent === l.parent && b.kind !== 'group') { below = b; break; } if (b.kind === 'group' && b.parent === l.parent) { below = b; break; } }
@@ -134,7 +141,7 @@ const MegaFx = {
     const cam = opts && opts.cam, Ml = Mega.matrix(l, fi, cam), Mb = Mega.matrix(below, fi, cam);
     const M = (Ml ? Ml.inverse() : new DOMMatrix()).multiply(Mb || new DOMMatrix());
     bx.setTransform(M.a, M.b, M.c, M.d, M.e, M.f);
-    if (below.kind === 'group') Render.drawLayers(bx, frame, null, below, { fi });
+    if (below.kind === 'group') Render.drawLayers(bx, frame, null, below, { fi, matteStack: opts?.matteStack });
     else Render.drawCell(bx, Doc.riggedGroupOf(below) ? Doc.shownCell(frame, below) : frame.cells[below.id]);
     x.save(); x.globalCompositeOperation = m.invert ? 'destination-out' : 'destination-in'; x.drawImage(B, 0, 0); x.restore();
     this.give(B);
@@ -245,12 +252,13 @@ const MegaFx = {
         color('Light colour', s.light, (v) => change('tone', { light: v })), S('Light', 0, 100, Math.round(s.lightOp * 100), live('tone', 'lightOp', 0.01), pct)],
       grad: (s) => [color('From', s.c1, (v) => change('grad', { c1: v })), color('To', s.c2, (v) => change('grad', { c2: v })), S('Direction', 0, 360, s.angle, live('grad', 'angle'), (v) => v + '°', 5), S('Strength', 5, 100, Math.round(s.op * 100), live('grad', 'op', 0.01), pct)],
       outline: (s) => [color('Colour', s.color, (v) => change('outline', { color: v })), S('Thickness', 1, 40, s.size, live('outline', 'size'))],
-      mask: (s) => [UI.toggle({ label: 'Only OUTSIDE the layer below', value: !!s.invert, onChange: (v) => change('mask', { invert: v }) })],
+      mask: (s) => [UI.toggle({ label: l.megaInputs?.matte ? 'Only OUTSIDE the linked matte' : 'Only OUTSIDE the layer below', value: !!s.invert, onChange: (v) => change('mask', { invert: v }) })],
     };
     return h('div', { class: 'mg-fxlist' }, ...Object.keys(this.FX).map((k) => {
       const s = { ...this.FX[k].d, ...(fxOf()[k] || {}) }, on = !!(fxOf()[k] && fxOf()[k].on);
       const row = h('div', { class: 'mg-fx-row' + (on ? ' on' : '') },
-        UI.toggle({ label: this.FX[k].name, value: on, onChange: (v) => change(k, { on: v }, v ? 'Add effect' : 'Remove effect') }));
+        UI.toggle({ label: k === 'mask' && l.megaInputs?.matte ? 'Mask (linked matte)' : this.FX[k].name,
+          value: on, onChange: (v) => change(k, { on: v }, v ? 'Add effect' : 'Remove effect') }));
       if (on) row.append(h('div', { class: 'mg-fx-set' }, ...settings[k](s)));
       return row;
     }));
@@ -286,7 +294,7 @@ const MegaFx = {
 
 /* ---------- Trace: shift and trace (move the onion skin to trace it somewhere else) ---------- */
 Tools.def({
-  id: 'trace', name: 'Trace', icon: 'onion', hidden: true, mega: true, docSpace: true,
+  id: 'trace', name: 'Trace', icon: 'onion', hidden: true, mega: true, docSpace: true, touchEdits: true,
   corners() {
     const p = Doc.p, t = MegaFx.trace || { x: 0, y: 0, r: 0, s: 1 }, M = MegaFx.traceMatrix(t);
     return [[0, 0], [p.width, 0], [p.width, p.height], [0, p.height]].map(([x, y]) => { const q = M.transformPoint(new DOMPoint(x, y)); return { x: q.x, y: q.y }; });
