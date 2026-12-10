@@ -320,7 +320,9 @@ const Timeline = {
       let tag = null;
       const select = h('button', { class: 'tl-layer-select', onclick: () => {
         if (performance.now() - (this.swallowAt || 0) < 450) return; // the end of a hold or a drag
-        Player.stop(); Doc.go(Doc.fi, li);
+        Player.stop();
+        if (this.pick) { Tween.touchName(layer); return; } // Between: a layer's name picks it too
+        Doc.go(Doc.fi, li);
       } });
       const visibility = h('button', { class: 'tl-layer-visibility', onclick: () => { Doc.layerProp(layer, 'visible', !layer.visible); } });
       const actions = h('button', { class: 'tl-layer-actions', 'aria-haspopup': 'menu', onclick: e => {
@@ -609,6 +611,7 @@ const Timeline = {
     }
     view.button.classList.toggle('join-l', joinL);
     view.button.classList.toggle('join-r', joinR);
+    view.button.classList.toggle('tw-on', Tween.isOn(row.layer, fi)); // Between: picked by touch
     // Mega Studio: a ◆ where this row has a move key
     view.button.classList.toggle('mg-key', Mega.on() && !!(Mega.keyAt(row.layer.peg, fi) || Mega.keyAt(row.layer.deform, fi)));
     if (row.layer.rig) { this.renderRigCell(row, fi, view); return; }
@@ -914,10 +917,7 @@ const Timeline = {
       { label: 'Duplicate', icon: 'duplicate', hint: 'Ctrl+D', onClick: () => Doc.duplicateFrame(i) },
       '-',
       { label: 'Copy frame', icon: 'copy', onClick: () => Doc.copyFrames([i]) },
-      { label: 'Paste after this', icon: 'paste', disabled: !Doc.clip, onClick: () => Doc.pasteFrames(i + 1) },
       '-',
-      { label: 'Hold longer (now ' + f.hold + ')', icon: 'clock', onClick: () => Doc.setHold([i], f.hold + 1) },
-      { label: 'Hold shorter', icon: 'minus', disabled: f.hold < 2, onClick: () => Doc.setHold([i], f.hold - 1) },
       { label: 'Move left', icon: 'prev', disabled: i === 0, onClick: () => Doc.moveFrames([i], i - 1) },
       { label: 'Move right', icon: 'next', disabled: i === n - 1, onClick: () => Doc.moveFrames([i], i + 2) },
       '-',

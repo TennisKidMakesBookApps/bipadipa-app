@@ -1,6 +1,6 @@
 'use strict';
 /* In-betweens (Luke, 2026-12-07, his "keyframe filler"): the Between button on the right-hand bar.
-   Tap it, tap two frames on a layer (two drawings with nothing drawn between them), then pick how many frames go in
+   Tap it, touch the layers you want on one frame, then touch another frame (two drawings with nothing drawn between them), then pick how many frames go in
    between: the app draws them. Empty frames already between them are used first, new frames are added for the rest
    (the other layers hold their drawing on those). One undo step takes it all back.
 
@@ -22,47 +22,96 @@ const Tween = {
   /* A drawing layer, or a closed group (all its layers get in-betweens together, each from its own drawings). */
   plain(layer) { return layer && (layer.kind !== 'group' || Doc.plainGroup(layer)) && !layer.rig && !Doc.riggedGroupOf(layer); },
 
-  /* ---------- picking the two frames ---------- */
+  /* ---------- picking by touch (Luke, 2026-12-10: no list to tick, just touch them) ---------- */
+  /* Touch a layer's frame, touch more layers on that same frame if you like (again = not that one), then touch
+     another frame: that is the second one. "All layers" takes every layer drawn on the first frame. */
   run(anchor) {
     if (!Doc.p) return;
     if (Timeline.pick) { this.stop(); return; } // tapping Between again cancels
     Player.stop();
     if (Selection.floating) Selection.commit();
+    if (!this.candidates().length) { UI.toast('There is no drawing layer for in-betweens'); return; }
+    this.rows = [];
     this.first = null;
     this.anchor = anchor;
     Timeline.pick = (i, li) => this.picked(i, li);
-    this.hint = h('div', { class: 'tween-hint' }, h('span', null, ''), h('button', { onclick: () => this.stop() }, 'Cancel'));
+    this.allBtn = h('button', { onclick: () => this.pickAll() }, 'All layers');
+    this.hint = h('div', { class: 'tween-hint' }, h('span', null, ''), this.allBtn, h('button', { onclick: () => this.stop() }, 'Cancel'));
     document.body.append(this.hint);
-    this.say('Between: tap the first frame');
+    this.mark();
     if (anchor && anchor.classList) anchor.classList.add('on');
   },
+  /* The rows you can pick: drawing layers and closed groups, as the timeline shows them (not rigged characters). */
+  candidates() {
+    return Doc.p.layers.filter((l) => this.plain(l) && (Doc.closedRowOf(l) || l) === l && !(l.kind === 'group' && l.open));
+  },
+  rowsName() { return this.rows.length < 3 ? this.rows.map((l) => l.name).join(' + ') : this.rows.length + ' layers'; },
+  isOn(layer, fi) { return !!this.first && this.first.i === fi && this.rows.includes(layer); },
+  /* Light up what is picked on the timeline, and say what to touch next. */
+  mark() {
+    for (const row of Timeline.layerRows || []) for (const [fi, view] of row.cells) view.button.classList.toggle('tw-on', this.isOn(row.layer, fi));
+    if (!this.hint) return;
+    const i = this.first ? this.first.i : Doc.fi, all = this.candidates().filter((l) => this.has(l, i));
+    this.allBtn.disabled = !all.length;
+    this.allBtn.textContent = this.first && all.length && all.every((l) => this.rows.includes(l)) ? 'None' : 'All layers';
+    this.say(this.first ? `Frame ${i + 1}: ${this.rowsName()}. Touch more layers, or touch the second frame` : 'Between: touch the first frame');
+  },
+  pickAll() {
+    const i = this.first ? this.first.i : Doc.fi, all = this.candidates().filter((l) => this.has(l, i));
+    this.rows = this.first && all.every((l) => this.rows.includes(l)) ? [] : all;
+    this.first = this.rows.length ? { i } : null;
+    this.mark();
+  },
+  toggle(i, l) {
+    if (!this.candidates().includes(l)) { this.say('In-betweens work on drawing layers. Touch one of those'); return; }
+    if (!this.has(l, i)) { this.say(`${l.name} has nothing drawn on frame ${i + 1}. Touch a frame with a drawing`); return; }
+    this.rows = this.rows.includes(l) ? this.rows.filter((x) => x !== l) : [...this.rows, l];
+    this.first = this.rows.length ? { i } : null;
+    this.mark();
+  },
+  touchName(l) { this.toggle(this.first ? this.first.i : Doc.fi, l); },
   say(text) { if (this.hint) this.hint.firstChild.textContent = text; },
   stop() {
     Timeline.pick = null;
     if (this.hint) this.hint.remove();
-    this.hint = null; this.first = null;
+    this.hint = null; this.first = null; this.rows = [];
+    this.mark();
     if (this.anchor && this.anchor.classList) this.anchor.classList.remove('on');
   },
   picked(i, li) {
-    const p = Doc.p, layer = p.layers[li];
-    if (!this.plain(layer)) { this.say('Pick frames on a drawing layer (a rigged character fills in by itself)'); return; }
-    if (!this.has(layer, i)) { this.say(`Frame ${i + 1} has no drawing on ${layer.name}. Tap a frame with a drawing`); return; }
-    Doc.go(i, li);
-    if (!this.first || this.first.li !== li) {
-      this.first = { i, li };
-      this.say(`Frame ${i + 1} picked. Now tap the other frame`);
-      return;
-    }
-    if (i === this.first.i) return;
+    const p = Doc.p, l = Doc.closedRowOf(p.layers[li]) || p.layers[li];
+    let rows = this.rows = this.rows.filter((x) => p.layers.includes(x));
+    if (!rows.length) this.first = null;
+    if (!this.first || i === this.first.i) { Doc.go(i, li); this.toggle(i, l); return; }
+    // another frame: the second one
+    if (!rows.some((x) => this.has(x, i))) { this.say(`Frame ${i + 1} has nothing drawn on ${this.rowsName()}. Touch another frame`); return; }
+    Doc.go(i, rows.length === 1 ? p.layers.indexOf(rows[0]) : li);
     const a = Math.min(i, this.first.i), b = Math.max(i, this.first.i);
-    // the drawings' own ends (a drawing can be held over several frames); nothing may be drawn between them
-    const from = Doc.runOf(a, layer).end, to = Doc.runOf(b, layer).start;
-    if (from >= to) { this.say('Those frames show the same drawing. Tap a frame with a different drawing'); return; }
-    for (let k = from + 1; k < to; k++) {
-      if (this.has(layer, k)) { this.say(`Frame ${k + 1} has a drawing in between. Pick two frames with nothing between them`); return; }
+    let from = a, to = b;
+    if (rows.length === 1) {
+      // one layer: the drawings' own ends (a drawing can be held over several frames); nothing may be drawn between them
+      const layer = rows[0];
+      from = Doc.runOf(a, layer).end; to = Doc.runOf(b, layer).start;
+      if (from >= to) { this.say('Those frames show the same drawing. Touch a frame with a different drawing'); return; }
+      for (let k = from + 1; k < to; k++) {
+        if (this.has(layer, k)) { this.say(`Frame ${k + 1} has a drawing in between. Pick two frames with nothing between them`); return; }
+      }
+    } else {
+      // several layers: one with other drawings in between is animated there already, so it is left as it is
+      const F = p.frames, busy = rows.filter((l) => {
+        for (let k = a + 1; k < b; k++) for (const x of Doc.layersOf(l)) {
+          const c = F[k].cells[x.id];
+          if (Doc.hasInk(c) && c !== F[a].cells[x.id] && c !== F[b].cells[x.id]) return true;
+        }
+        return false;
+      });
+      rows = rows.filter((l) => !busy.includes(l));
+      if (!rows.length) { this.say('Those layers already have drawings in between. Touch a closer frame'); return; }
+      if (rows.flatMap((l) => Doc.layersOf(l)).every((x) => F[a].cells[x.id] === F[b].cells[x.id])) { this.say('Those frames show the same drawings. Touch a frame with different drawings'); return; }
+      if (busy.length) UI.toast(busy.map((l) => l.name).join(', ') + (busy.length > 1 ? ' already have' : ' already has') + ' drawings there, so left alone', 3600);
     }
     this.stop();
-    this.askCount(from, to).then((n) => { if (n) this.fill(layer, from, to, n); });
+    this.askCount(from, to).then((n) => { if (n) this.fill(rows, from, to, n); });
   },
   /* How many frames go between: 1 to 50 (Luke, 2026-12-08), or more when there are more empty frames there already. */
   askCount(from, to) {
@@ -87,11 +136,15 @@ const Tween = {
 
   /* Draw `total` in-betweens of frames a and b on this layer: into the empty frames between them first, then into new
      frames added just before b. */
-  async fill(layer, a, b, total) {
+  async fill(rows, a, b, total) {
+    if (!Array.isArray(rows)) rows = [rows];
     const p = Doc.p, F = p.frames, gap = b - a - 1, add = Math.max(0, total - gap);
     const ts = Array.from({ length: total }, (_, k) => this.ease((k + 1) / (total + 1)));
-    // a closed group: each of its layers from its own two drawings
-    const ls = Doc.layersOf(layer).filter((l) => F[a].cells[l.id] || F[b].cells[l.id]);
+    const name = rows.length === 1 ? rows[0].name : rows.length + ' layers';
+    // a closed group (or several picked layers): each layer from its own two drawings
+    const ls = rows.flatMap((r) => Doc.layersOf(r)).filter((l) => F[a].cells[l.id] || F[b].cells[l.id])
+      // one drawing held all the way through (a background) just stays held
+      .filter((l) => F.slice(a, b + 1).some((f) => f.cells[l.id] !== F[a].cells[l.id]));
     const both = ls.filter((l) => Doc.hasInk(F[a].cells[l.id]) && Doc.hasInk(F[b].cells[l.id])), steps = total * Math.max(1, both.length);
     const prog = total > 1 || both.length > 1 ? UI.progress('Drawing in-betweens') : null;
     const out = new Map(); // layer → cells
@@ -136,7 +189,7 @@ const Tween = {
       });
       Doc.fi = a + 1;
     });
-    UI.toast(`Drew ${total} in-between${total > 1 ? 's' : ''} for ${layer.name}. Draw over them to fix any part.`, 3600);
+    UI.toast(`Drew ${total} in-between${total > 1 ? 's' : ''} for ${name}. Draw over them to fix any part.`, 3600);
   },
 
   /* Two cells with exactly the same picture in the same place. */

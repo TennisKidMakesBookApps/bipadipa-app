@@ -436,3 +436,6 @@ html.lefty #sidebar { right: auto; left: 0; }
 .tw-step:active { transform: scale(.94); }
 .tw-pick input.tw-range { width: 100%; height: 32px; touch-action: none; }
 .tw-note { margin: 0; font-size: 13px; color: var(--ink-3); }
+/* Between: which layers */
+.tl-layer-cell.tw-on { outline: 3px solid var(--flag); outline-offset: -3px; z-index: 3; }
+.tween-hint button:disabled { opacity: .4; }
