@@ -710,4 +710,5 @@ window.addEventListener('beforeunload', (e) => {
   const firstScreen = DesktopUpdates.start() || Gallery.show();
   const bootstrap = window.BipaUpdates;
   if (bootstrap.register) bootstrap.register(DesktopUpdates, firstScreen);
+  Promise.resolve(firstScreen).then(() => Gallery.addExample());
 })();

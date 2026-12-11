@@ -122,6 +122,25 @@ const Gallery = {
       } },
     ]);
   },
+  /* Website copy only (the iPad): the example animation goes into the projects once, by itself. Deleting it is for good. */
+  async addExample() {
+    if (!/^https?:/.test(location.protocol) || window.chrome?.webview || Prefs.d.exampleAdded || this.adding) return;
+    this.adding = true;
+    try {
+      const get = async (name, type) => {
+        const r = await fetch('examples/' + name);
+        // offline, the saved copy of the app answers with its own page instead of the file
+        if (!r.ok || /html/.test(r.headers.get('content-type') || '')) throw new Error('not reachable');
+        return new Blob([await r.arrayBuffer()], { type });
+      };
+      const id = await Exporter.openProjectFile(await get('park-scene.bipa', 'application/zip'));
+      Prefs.d.exampleAdded = true;
+      Prefs.save();
+      await get('park-scene.png', 'image/png').then((pic) => DB.putThumb(id, pic)).catch(() => {});
+      if (!Doc.p && !$('#gallery').classList.contains('hidden')) this.show();
+    } catch (e) { console.warn('The example animation was not added (it tries again next time)', e); }
+    this.adding = false;
+  },
   async importFile() {
     const [file] = await pickFiles('.bipa,application/zip');
     if (!file) return;

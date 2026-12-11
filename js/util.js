@@ -261,6 +261,7 @@ const Prefs = {
     tool: 'brush', layersDrawerOpen: false, lastMode: 'youtube', bars: {},
     look: { id: '', desk: '', panel: '', accent: '' }, // the app's colours (looks.js)
     connectOn: false,  // 2026-12-06: "Keep lines connected" is the lasso's normal way now (Luke wants lines to stay joined)
+    exampleAdded: false, // the example animation was put into the projects (website copy, gallery.js)
     penDoubled: false, // 2026-12-06: the pen's starting size went from 6 to 12 (Luke: "twice as thick")
     tools: {
       brush: { type: 'pen', size: 12, opacity: 1, smoothing: 35, pressure: true, joins: true },
