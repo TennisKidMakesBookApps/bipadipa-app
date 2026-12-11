@@ -27,8 +27,8 @@ const Inbetween = {
     const out = [];
     for (let k = 0; k < ts.length; k++) {
       out.push(this.frame(M, ts[k], W, H));
-      if (onStep) onStep(k + 1);
-      await new Promise((r) => setTimeout(r, 0));
+      if (onStep && onStep(k + 1, out[k]) === false) break;
+      await Tween.breathe();
     }
     return out;
   },

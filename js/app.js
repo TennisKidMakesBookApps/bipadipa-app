@@ -299,6 +299,7 @@ const Editor = {
     AudioEngine.decodeAll().then(() => Timeline.renderAudio());
   },
   async close() {
+    if (Tween.working) { UI.toast('Finishing the in-betweens…', 4000); const p = Doc.p; await Tween.working; if (Doc.p !== p) return false; }
     Player.stop();
     if (Selection.floating) Selection.commit();
     Tools.cancelActive();

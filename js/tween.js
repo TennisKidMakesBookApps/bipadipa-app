@@ -28,6 +28,7 @@ const Tween = {
   run(anchor) {
     if (!Doc.p) return;
     if (Timeline.pick) { this.stop(); return; } // tapping Between again cancels
+    if (this.working) { UI.toast('Still drawing the last in-betweens'); return; }
     Player.stop();
     if (Selection.floating) Selection.commit();
     if (!this.candidates().length) { UI.toast('There is no drawing layer for in-betweens'); return; }
@@ -134,9 +135,12 @@ const Tween = {
   /* Slow in and out a little at both drawings, like an animator spaces them (half of a full ease). */
   ease(t) { return t - 0.5 * Math.sin(2 * Math.PI * t) / (2 * Math.PI); },
 
-  /* Draw `total` in-betweens of frames a and b on this layer: into the empty frames between them first, then into new
-     frames added just before b. */
-  async fill(rows, a, b, total) {
+  /* Draw `total` in-betweens of frames a and b on these rows: into the empty frames between them first, then into new
+     frames added just before b. No loading screen (Luke, 2026-12-11): the frames are there at once, each with an empty
+     drawing that is filled in when it is ready, while you carry on. The undo step holds those same drawings. */
+  working: null, // the drawing still going on (a promise)
+  fill(rows, a, b, total) {
+    if (this.working) { UI.toast('Still drawing the last in-betweens'); return this.working; }
     if (!Array.isArray(rows)) rows = [rows];
     const p = Doc.p, F = p.frames, gap = b - a - 1, add = Math.max(0, total - gap);
     const ts = Array.from({ length: total }, (_, k) => this.ease((k + 1) / (total + 1)));
@@ -145,37 +149,19 @@ const Tween = {
     const ls = rows.flatMap((r) => Doc.layersOf(r)).filter((l) => F[a].cells[l.id] || F[b].cells[l.id])
       // one drawing held all the way through (a background) just stays held
       .filter((l) => F.slice(a, b + 1).some((f) => f.cells[l.id] !== F[a].cells[l.id]));
-    const both = ls.filter((l) => Doc.hasInk(F[a].cells[l.id]) && Doc.hasInk(F[b].cells[l.id])), steps = total * Math.max(1, both.length);
-    const prog = total > 1 || both.length > 1 ? UI.progress('Drawing in-betweens') : null;
-    const out = new Map(); // layer → cells
-    try {
-      let done = 0;
-      for (const l of ls) {
-        const A = F[a].cells[l.id], B = F[b].cells[l.id];
-        if (!both.includes(l)) { // drawn on only one of them: it shows until half-way (or from half-way)
-          const keep = Doc.hasInk(A) ? A : Doc.hasInk(B) ? B : null;
-          out.set(l, ts.map((t) => (keep && (keep === A ? t < 0.5 : t >= 0.5) ? Doc.cloneCell(keep) : null)));
-          continue;
-        }
-        // a layer that doesn't change (the same drawing on both) just stays as it is
-        if (this.same(A, B)) { out.set(l, ts.map(() => Doc.cloneCell(A))); done += total; continue; }
-        // drawn as moving lines (inbetween.js); the picture morph below only when the drawings can't be traced
-        const step = (k) => prog && prog.set((done + k) / steps, both.length > 1 ? `${l.name}: in-between ${k} of ${total}` : `In-between ${k} of ${total}`);
-        let drawn = null;
-        try { drawn = await Inbetween.make(A, B, p.width, p.height, ts, step); }
-        catch (e) { console.error(e); }
-        out.set(l, drawn || await this.make(A, B, p.width, p.height, ts, step));
-        done += total;
-        if (prog && prog.cancelled) break;
+    const out = new Map(), todo = []; // layer -> its cells; what still has to be drawn
+    for (const l of ls) {
+      const A = F[a].cells[l.id], B = F[b].cells[l.id], inkA = Doc.hasInk(A), inkB = Doc.hasInk(B);
+      if (inkA && inkB && !this.same(A, B)) {
+        const cells = ts.map(() => new Cell());
+        out.set(l, cells);
+        todo.push({ A: Doc.cloneCell(A), B: Doc.cloneCell(B), cells }); // copies: drawing on these two frames meanwhile is fine
+      } else if (inkA && inkB) out.set(l, ts.map(() => Doc.cloneCell(A))); // the same drawing on both just stays
+      else { // drawn on only one of them: it shows until half-way (or from half-way)
+        const keep = inkA ? A : inkB ? B : null;
+        out.set(l, ts.map((t) => (keep && (inkA ? t < 0.5 : t >= 0.5) ? Doc.cloneCell(keep) : null)));
       }
-    } catch (e) {
-      console.error(e);
-      if (prog) prog.close();
-      UI.alert('Could not draw the in-betweens', e.message);
-      return;
     }
-    if (prog) prog.close();
-    if (Doc.p !== p || (prog && prog.cancelled)) return;
     Doc.change(total > 1 ? 'In-betweens' : 'In-between', () => {
       if (add) {
         const prev = F[b - 1], fresh = Array.from({ length: add }, () => Doc.newFrame());
@@ -189,7 +175,44 @@ const Tween = {
       });
       Doc.fi = a + 1;
     });
-    UI.toast(`Drew ${total} in-between${total > 1 ? 's' : ''} for ${name}. Draw over them to fix any part.`, 3600);
+    const frames = p.frames.slice(a + 1, a + 1 + total);
+    const job = this.draw(p, todo, frames, ts).then((bad) => {
+      if (Doc.p !== p) return;
+      if (bad) UI.alert('Could not draw all the in-betweens', bad.message);
+      else UI.toast(`Drew ${total} in-between${total > 1 ? 's' : ''} for ${name}. Draw over them to fix any part.`, 3600);
+    }).finally(() => { if (this.working === job) this.working = null; });
+    this.working = job;
+    return job;
+  },
+  /* Fill the waiting drawings one by one; each shows as soon as it is done. Returns the error if one went wrong. */
+  async draw(p, todo, frames, ts) {
+    const W = p.width, H = p.height, live = () => Doc.p === p && p.width === W && p.height === H;
+    let bad = null;
+    await new Promise((r) => setTimeout(r, 60)); // the new frames show first
+    for (const { A, B, cells } of todo) {
+      const put = (k, cell) => {
+        if (!live()) return false;
+        const to = cells[k - 1];
+        if (cell && cell.canvas && !to.canvas) { // (not when you have started drawing there yourself)
+          to.canvas = cell.canvas; to.x = cell.x; to.y = cell.y;
+          Doc.touch(to, frames[k - 1]);
+        }
+        return true;
+      };
+      try {
+        if (!live()) break;
+        // drawn as moving lines (inbetween.js); the picture morph only when the drawings can't be traced
+        let drawn = null;
+        try { drawn = await Inbetween.make(A, B, W, H, ts, put); }
+        catch (e) { console.error(e); }
+        if (!drawn && live()) await this.make(A, B, W, H, ts, put);
+      } catch (e) { console.error(e); bad = e; }
+    }
+    return bad;
+  },
+  /* A moment for the screen between two in-betweens; a line being drawn goes first. */
+  async breathe() {
+    do await new Promise((r) => setTimeout(r, Tools.strokeActive ? 40 : 0)); while (Tools.strokeActive);
   },
 
   /* Two cells with exactly the same picture in the same place. */
@@ -202,7 +225,7 @@ const Tween = {
   },
 
   /* ---------- making them ---------- */
-  /* Cells for each t (0 = drawing A, 1 = drawing B). onStep(k) after each one. */
+  /* Cells for each t (0 = drawing A, 1 = drawing B). onStep(k, cell) after each one (false = stop). */
   async make(cellA, cellB, W, H, ts, onStep) {
     const ia = this.read(cellA), ib = this.read(cellB);
     if (!ia || !ib) throw new Error('Both frames need a drawing');
@@ -224,8 +247,8 @@ const Tween = {
         for (const l of loneA) xa.drawImage(l.tex, l.x, l.y);
         for (const l of loneB) xb.drawImage(l.tex, l.x, l.y);
         out.push(this.blend(xa, xb, W, H, t));
-        if (onStep) onStep(k + 1);
-        await new Promise((r) => setTimeout(r, 0));
+        if (onStep && onStep(k + 1, out[k]) === false) break;
+        await this.breathe();
       }
     } finally {
       for (const w of warps) { MeshDraw.free(w.A); MeshDraw.free(w.B); }

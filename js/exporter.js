@@ -112,6 +112,7 @@ const Exporter = {
   },
 
   async run(o) {
+    if (Tween.working) { UI.toast('Finishing the in-betweens…', 4000); await Tween.working; }
     const p = Doc.p, name = safeName(p.name);
     if (o.format === 'project') {
       if (await Saver.save()) return this.saveProjectFile(p.id);

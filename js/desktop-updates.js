@@ -34,7 +34,7 @@ const DesktopUpdates = (() => {
   }
 
   function busy(manual) {
-    if (jobs || heldPointers.size || Player.playing || Selection.floating || Selection.drag ||
+    if (jobs || Tween.working || heldPointers.size || Player.playing || Selection.floating || Selection.drag ||
         Stage.pointers.size || Stage.mode || Tools.strokeActive) return true;
     if (document.querySelector('.backdrop, .menu, .pop, input[type=file]')) return true;
     if (document.activeElement?.matches('input, textarea, select, [contenteditable=true]')) return true;
