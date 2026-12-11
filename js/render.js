@@ -147,7 +147,7 @@ const Render = {
     }
     this.onionCache.delete(frame.id);
     this.onionCache.set(frame.id, { key, canvas: c });
-    while (this.onionCache.size > 12) this.onionCache.delete(this.onionCache.keys().next().value);
+    while (this.onionCache.size > (SMALL_MEMORY ? 3 : 12)) this.onionCache.delete(this.onionCache.keys().next().value);
     return c;
   },
   drawOnion(ctx) {

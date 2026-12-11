@@ -55,6 +55,10 @@ function icon(name, cls) {
 }
 
 /* ---------- canvas helpers ---------- */
+/* iPads and phones give a page little memory for canvases; past the limit nothing draws any more. */
+const SMALL_MEMORY = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+/* Give a canvas's memory back now (Safari keeps it until much later). */
+function freeCanvas(c) { if (c) c.width = c.height = 1; }
 function createCanvas(w, hgt) {
   const c = document.createElement('canvas');
   c.width = Math.max(1, Math.round(w));

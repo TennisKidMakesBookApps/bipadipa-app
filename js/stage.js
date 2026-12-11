@@ -67,6 +67,8 @@ const Stage = {
   },
   setupDoc() {
     const p = Doc.p;
+    for (const c of [this.comp, this.live, this.stroke]) freeCanvas(c); // the last animation's
+    for (const { canvas } of Render.onionCache.values()) freeCanvas(canvas);
     const mk = () => { const c = createCanvas(p.width, p.height); return [c, c.getContext('2d')]; };
     [this.comp, this.cx] = mk();
     [this.live, this.lx] = mk();

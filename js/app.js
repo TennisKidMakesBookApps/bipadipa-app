@@ -299,7 +299,7 @@ const Editor = {
     AudioEngine.decodeAll().then(() => Timeline.renderAudio());
   },
   async close() {
-    if (Tween.working) { UI.toast('Finishing the in-betweens…', 4000); const p = Doc.p; await Tween.working; if (Doc.p !== p) return false; }
+    if (Tween.working) { UI.toast('Finishing the in-betweens…', 4000); const p = Doc.p; await Promise.race([Tween.working, new Promise((r) => setTimeout(r, 20000))]); if (Doc.p !== p) return false; }
     Player.stop();
     if (Selection.floating) Selection.commit();
     Tools.cancelActive();
@@ -694,6 +694,18 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && Doc
 window.addEventListener('beforeunload', (e) => {
   if (Doc.p && (Doc.dirty || Saver.busy)) { Saver.save(); e.preventDefault(); e.returnValue = ''; }
 });
+
+/* The website copy (iPad): nobody can see the console there, so a problem shows at the bottom for a screenshot. */
+if (/^https?:/.test(location.protocol)) {
+  let last = 0;
+  const tell = (what) => {
+    if (!what || /ResizeObserver|abort/i.test(what) || Date.now() - last < 8000) return;
+    last = Date.now();
+    UI.toast('Problem: ' + String(what).slice(0, 160), 8000);
+  };
+  window.addEventListener('error', (e) => tell(e.message && e.message + ' (' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ')'));
+  window.addEventListener('unhandledrejection', (e) => tell(e.reason && (e.reason.message || e.reason)));
+}
 
 /* ---------- start ---------- */
 (function boot() {

@@ -23,7 +23,7 @@ const Tween = {
   plain(layer) { return layer && (layer.kind !== 'group' || Doc.plainGroup(layer)) && !layer.rig && !Doc.riggedGroupOf(layer); },
 
   /* ---------- picking by touch (Luke, 2026-12-10: no list to tick, just touch them) ---------- */
-  /* Touch a layer's frame, touch more layers on that same frame if you like (again = not that one), then touch
+  /* Touch a layer's frame, touch more layers on that same frame if you like (double-tap = not that one), then touch
      another frame: that is the second one. "All layers" takes every layer drawn on the first frame. */
   run(anchor) {
     if (!Doc.p) return;
@@ -63,10 +63,28 @@ const Tween = {
     this.first = this.rows.length ? { i } : null;
     this.mark();
   },
+  /* Another drawing on this row between frames a and b (the two drawings themselves held longer don't count). */
+  between(row, a, b) {
+    const F = Doc.p.frames;
+    for (let k = a + 1; k < b; k++) for (const x of Doc.layersOf(row)) {
+      const c = F[k].cells[x.id];
+      if (c !== F[a].cells[x.id] && c !== F[b].cells[x.id] && Doc.hasInk(c)) return true;
+    }
+    return false;
+  },
+  /* One tap picks a layer; a double tap on one that is picked takes it off (Luke, 2026-12-11). */
   toggle(i, l) {
-    if (!this.candidates().includes(l)) { this.say('In-betweens work on drawing layers. Touch one of those'); return; }
-    if (!this.has(l, i)) { this.say(`${l.name} has nothing drawn on frame ${i + 1}. Touch a frame with a drawing`); return; }
-    this.rows = this.rows.includes(l) ? this.rows.filter((x) => x !== l) : [...this.rows, l];
+    const now = performance.now(), t = this.tapped;
+    if (this.rows.includes(l)) {
+      if (!t || t.l !== l || now - t.at > 450) { this.tapped = { l, at: now }; return; }
+      this.tapped = null;
+      this.rows = this.rows.filter((x) => x !== l);
+    } else {
+      this.tapped = null;
+      if (!this.candidates().includes(l)) { this.say('In-betweens work on drawing layers. Touch one of those'); return; }
+      if (!this.has(l, i)) { this.say(`${l.name} has nothing drawn on frame ${i + 1}. Touch a frame with a drawing`); return; }
+      this.rows = [...this.rows, l];
+    }
     this.first = this.rows.length ? { i } : null;
     this.mark();
   },
@@ -81,7 +99,7 @@ const Tween = {
   },
   picked(i, li) {
     const p = Doc.p, l = Doc.closedRowOf(p.layers[li]) || p.layers[li];
-    let rows = this.rows = this.rows.filter((x) => p.layers.includes(x));
+    const rows = this.rows = this.rows.filter((x) => p.layers.includes(x));
     if (!rows.length) this.first = null;
     if (!this.first || i === this.first.i) { Doc.go(i, li); this.toggle(i, l); return; }
     // another frame: the second one
@@ -90,26 +108,18 @@ const Tween = {
     const a = Math.min(i, this.first.i), b = Math.max(i, this.first.i);
     let from = a, to = b;
     if (rows.length === 1) {
-      // one layer: the drawings' own ends (a drawing can be held over several frames); nothing may be drawn between them
-      const layer = rows[0];
-      from = Doc.runOf(a, layer).end; to = Doc.runOf(b, layer).start;
-      if (from >= to) { this.say('Those frames show the same drawing. Touch a frame with a different drawing'); return; }
-      for (let k = from + 1; k < to; k++) {
-        if (this.has(layer, k)) { this.say(`Frame ${k + 1} has a drawing in between. Pick two frames with nothing between them`); return; }
-      }
-    } else {
-      // several layers: one with other drawings in between is animated there already, so it is left as it is
-      const F = p.frames, busy = rows.filter((l) => {
-        for (let k = a + 1; k < b; k++) for (const x of Doc.layersOf(l)) {
-          const c = F[k].cells[x.id];
-          if (Doc.hasInk(c) && c !== F[a].cells[x.id] && c !== F[b].cells[x.id]) return true;
-        }
-        return false;
-      });
-      rows = rows.filter((l) => !busy.includes(l));
-      if (!rows.length) { this.say('Those layers already have drawings in between. Touch a closer frame'); return; }
-      if (rows.flatMap((l) => Doc.layersOf(l)).every((x) => F[a].cells[x.id] === F[b].cells[x.id])) { this.say('Those frames show the same drawings. Touch a frame with different drawings'); return; }
-      if (busy.length) UI.toast(busy.map((l) => l.name).join(', ') + (busy.length > 1 ? ' already have' : ' already has') + ' drawings there, so left alone', 3600);
+      // one layer: the drawings' own ends (a drawing can be held over several frames)
+      from = Doc.runOf(a, rows[0]).end; to = Doc.runOf(b, rows[0]).start;
+    }
+    const F = p.frames, ls = rows.flatMap((x) => Doc.layersOf(x));
+    if (from >= to || ls.every((x) => F[from].cells[x.id] === F[to].cells[x.id])) { this.say('Those frames show the same drawing. Touch a frame with a different drawing'); return; }
+    // nothing may be drawn in between on the layers that are picked (the other layers don't matter): say so, and stop
+    // (Luke, 2026-12-11). They stay picked, so one can be taken off or another frame touched.
+    const busy = rows.filter((x) => this.between(x, from, to));
+    if (busy.length) {
+      const names = busy.slice(0, 4).map((x) => x.name).join(', ') + (busy.length > 4 ? ' and ' + (busy.length - 4) + ' more' : '');
+      UI.alert('There is a drawing in between', `Pick two frames with nothing drawn between them. In the way: ${names}. You can also double-tap a layer's picked frame to take that layer off.`);
+      return;
     }
     this.stop();
     this.askCount(from, to).then((n) => { if (n) this.fill(rows, from, to, n); });
@@ -212,7 +222,8 @@ const Tween = {
   },
   /* A moment for the screen between two in-betweens; a line being drawn goes first. */
   async breathe() {
-    do await new Promise((r) => setTimeout(r, Tools.strokeActive ? 40 : 0)); while (Tools.strokeActive);
+    let n = 0;
+    do await new Promise((r) => setTimeout(r, Tools.strokeActive ? 40 : 12)); while (Tools.strokeActive && ++n < 100);
   },
 
   /* Two cells with exactly the same picture in the same place. */

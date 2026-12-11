@@ -20,8 +20,12 @@ const Player = {
     if (!opts.mute) AudioEngine.play(this.startUnit / Doc.p.fps);
     Bus.emit('play', true);
     Stage.dirty();
+    let lastTick = 0;
     const tick = () => {
       if (!this.playing) return;
+      // a slow device: leave room between pictures so a tap (pause, back) always gets through
+      const now = performance.now(), slow = lastTick && now - lastTick > 140;
+      lastTick = now;
       const p = Doc.p, sec = (performance.now() - this.t0) / 1000;
       let u = this.startUnit + sec * p.fps;
       const total = Timeline.starts[Timeline.starts.length - 1];
@@ -35,7 +39,8 @@ const Player = {
         if (!opts.mute) AudioEngine.play(u / p.fps);
       }
       Timeline.seekUnit(u);
-      this.raf = requestAnimationFrame(tick);
+      if (slow) setTimeout(() => { if (this.playing) this.raf = requestAnimationFrame(tick); }, 60);
+      else this.raf = requestAnimationFrame(tick);
     };
     this.raf = requestAnimationFrame(tick);
   },

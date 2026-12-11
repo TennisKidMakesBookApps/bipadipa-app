@@ -532,7 +532,17 @@ const Doc = {
      One clipboard, `Doc.clip`: whole frames (the Copy button at the top, the frame menu, the frame viewer), or one
      layer's drawing (double-tap a frame → Copy): { kind: 'frames', frames: [{ hold, cells: { layerId: Cell }, keys }] }
      or { kind: 'drawing', layerId, cell }. Key poses of rigged characters come along with whole frames. */
-  hasInk(cell) { return !!(cell && cell.canvas && trimBounds(cell.canvas)); },
+  /* Anything drawn on this cell? Remembered until it changes: looking means reading every pixel back, far too slow on
+     an iPad to do for each frame that plays. */
+  hasInk(cell) {
+    if (!cell || !cell.canvas) return false;
+    if (cell.full) return !!trimBounds(cell.canvas); // being drawn on
+    const k = cell.inkSeen;
+    if (k && k.canvas === cell.canvas && k.version === cell.version) return k.on;
+    const on = !!trimBounds(cell.canvas);
+    cell.inkSeen = { canvas: cell.canvas, version: cell.version, on };
+    return on;
+  },
   frameEmpty(i) { const f = this.p.frames[i]; return !this.p.layers.some((l) => l.kind !== 'group' && this.hasInk(f.cells[l.id])); },
   copyFrames(list) {
     const p = this.p;

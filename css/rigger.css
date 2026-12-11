@@ -119,7 +119,7 @@
 
 /* Grab bar on the timeline's top edge (drag to change its height) */
 #timeline { position: relative; }
-.tl-resize { position: absolute; left: 0; right: 0; top: -7px; height: 14px; z-index: 6; cursor: ns-resize; touch-action: none; display: grid; place-items: center; }
+.tl-resize { position: absolute; left: 76px; right: 76px; top: -7px; height: 14px; z-index: 6; cursor: ns-resize; touch-action: none; display: grid; place-items: center; }
 .tl-resize i { width: 46px; height: 5px; border-radius: 3px; background: var(--line-2); opacity: .8; transition: background .15s, width .15s; }
 .tl-resize.on i { background: var(--timeline-accent, #b9a5ff); width: 64px; opacity: 1; }
 @media (hover: hover) { .tl-resize:hover i { background: var(--timeline-accent, #b9a5ff); width: 64px; opacity: 1; } }

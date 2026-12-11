@@ -41,11 +41,16 @@ const MegaFx = {
     x.clearRect(0, 0, c.width, c.height);
     return c;
   },
-  give(...cs) { for (const c of cs) if (c && this.pool.length < 8) this.pool.push(c); },
+  give(...cs) { for (const c of cs) if (c && this.pool.length < (SMALL_MEMORY ? 3 : 8)) this.pool.push(c); else freeCanvas(c); },
 
   /* Draw layer l (its drawing comes from draw(ctx)) with its particles, bend and effects. ctx is already moved by the
      layer's pegs / camera and has its opacity and blend set. */
   drawLayer(ctx, l, frame, fi, draw, opts) {
+    const still = this.stillKey(l, frame, fi, opts);
+    if (still) { this.drawStill(ctx, l, frame, fi, draw, opts, still); return; }
+    this.drawFresh(ctx, l, frame, fi, draw, opts);
+  },
+  drawFresh(ctx, l, frame, fi, draw, opts) {
     const T = this.take(), tx = T.getContext('2d');
     draw(tx);
     if (l.particles) this.particles(tx, l.particles, fi);
@@ -76,8 +81,53 @@ const MegaFx = {
     this.give(T, ...used);
   },
 
+  /* A layer whose effects come out the same every time (a held sun that glows): they are worked out once and kept.
+     Blurring the whole picture again for every frame that plays was too slow on the iPad. */
+  still: new Map(), // key -> [{ canvas, x, y, op, alpha }]
+  stillKey(l, frame, fi, opts) {
+    const c = frame.cells[l.id], fx = l.fx || {};
+    if (!c || !c.canvas || c.full || l.kind === 'group' || l.rig || l.particles || Doc.riggedGroupOf(l)) return null;
+    if ((fx.mask && fx.mask.on) || Mega.preview || opts.live || opts.matteStack?.length) return null;
+    if (typeof MegaDeform !== 'undefined' && MegaDeform.active(l, fi)) return null;
+    const v = l.peg && Mega.pegAt(l, fi);
+    if (v && v.b) return null;
+    return c.id + ':' + c.version + ':' + Doc.p.width + 'x' + Doc.p.height + ':' + JSON.stringify(fx);
+  },
+  drawStill(ctx, l, frame, fi, draw, opts, key) {
+    let list = this.still.get(key);
+    if (!list) {
+      // catch what drawFresh would draw, each piece cut down to its ink
+      list = [];
+      const pen = {
+        globalAlpha: 1, globalCompositeOperation: 'source-over',
+        drawImage(src, x, y) {
+          const again = list.find((q) => q.src === src && q.op === this.globalCompositeOperation);
+          if (again) { again.times++; return; }
+          const b = trimBounds(src);
+          if (b) list.push({ src, canvas: cropCanvas(src, b.x, b.y, b.w, b.h), x: x + b.x, y: y + b.y, op: this.globalCompositeOperation, alpha: this.globalAlpha, times: 1 });
+        },
+      };
+      this.drawFresh(pen, l, frame, fi, draw, opts);
+      for (const q of list) q.src = null;
+    } else this.still.delete(key);
+    this.still.set(key, list); // the newest last
+    while (this.still.size > (SMALL_MEMORY ? 6 : 16)) {
+      const [old, pieces] = this.still.entries().next().value;
+      for (const q of pieces) freeCanvas(q.canvas);
+      this.still.delete(old);
+    }
+    const a = ctx.globalAlpha, op = ctx.globalCompositeOperation;
+    for (const q of list) {
+      ctx.globalAlpha = a * q.alpha;
+      ctx.globalCompositeOperation = q.op === 'source-over' ? op : q.op;
+      for (let k = 0; k < q.times; k++) ctx.drawImage(q.canvas, q.x, q.y);
+    }
+    ctx.globalAlpha = a; ctx.globalCompositeOperation = op;
+  },
+
   /* ---------- helpers ---------- */
   canFilter() {
+    if (this._cf === undefined && !('filter' in CanvasRenderingContext2D.prototype)) this._cf = false; // (older Safari keeps whatever you put there)
     if (this._cf === undefined) { const x = createCanvas(2, 2).getContext('2d'); x.filter = 'blur(2px)'; this._cf = x.filter === 'blur(2px)'; }
     return this._cf;
   },
