@@ -452,6 +452,39 @@ const Rigger = (() => {
     }
     dragJoint = k; act.before = Skel.clone(R.skel); act.off = { x: R.skel.joints[k].x - p.x, y: R.skel.joints[k].y - p.y };
   }
+  /* A bone added by hand joins the parts drawn where it lies (or else the parts its parent bone moves), so it really
+     moves something when the parts have their own bones (body parts set). Parts that bend with every bone get it anyway. */
+  function inkNear(part, x, y, r = 6) {
+    const c = part.c, lx = Math.round(x - part.x), ly = Math.round(y - part.y);
+    const x0 = Math.max(0, lx - r), y0 = Math.max(0, ly - r), x1 = Math.min(c.width, lx + r + 1), y1 = Math.min(c.height, ly + r + 1);
+    if (x1 <= x0 || y1 <= y0) return false;
+    const d = c.getContext('2d').getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 20) return true;
+    return false;
+  }
+  function joinNewBone(bone) {
+    const listed = R.parts.filter((q) => q.visible !== false && q.bindTo);
+    if (!listed.length) return [];
+    const J = Skel.allJoints(R.skel), a = J[bone.from], t = J[bone.to];
+    let to = listed.filter((q) => [0.25, 0.5, 0.75, 1].some((u) => inkNear(q, a.x + (t.x - a.x) * u, a.y + (t.y - a.y) * u)));
+    if (!to.length) to = listed.filter((q) => q.bindTo.split(',').includes(bone.parent));
+    for (const q of to) q.bindTo += ',' + bone.id;
+    return to.map((q) => q.name);
+  }
+  /* Which bones a part moves with: its own list, or (no list) the bones it bends with on its own. */
+  const boundIds = (part) => part.bindTo ? part.bindTo.split(',') : bonesOf(part).map((b) => b.id);
+  /* Pick by hand which parts a bone moves (the Bones list). */
+  function toggleMoves(bone, part) {
+    const list = boundIds(part), on = list.includes(bone.id);
+    const next = on ? list.filter((id) => id !== bone.id) : [...list, bone.id];
+    if (!next.length) { toast(part.name + ' needs at least one bone to move with'); return; }
+    const before = R.parts.map((q) => q.bindTo);
+    part.bindTo = next.join(',');
+    const after = R.parts.map((q) => q.bindTo), set = (l) => R.parts.forEach((q, i) => { if (i < l.length) q.bindTo = l[i]; });
+    push({ undo: () => set(before), redo: () => set(after) });
+    R.dirty = true;
+    renderSide(); render();
+  }
   /* Cut a bone in two at p. The new half moves the same layers as the bone it came from. */
   function splitAt(id, p) {
     const c = Skel.splitBone(R.skel, id, p);
@@ -500,9 +533,10 @@ const Rigger = (() => {
       const a = act.add, e = act.end;
       if (dist(a, e) * viewScale() < 14) toast('Drag to draw a bone: start on a dot or a bone, then pull out to where it ends');
       else {
-        const before = Skel.clone(R.skel), bone = Skel.addBone(R.skel, a, { x: clamp(e.x, 0, R.W), y: clamp(e.y, 0, R.H) });
+        const before = Skel.clone(R.skel), binds = R.parts.map((q) => q.bindTo), bone = Skel.addBone(R.skel, a, { x: clamp(e.x, 0, R.W), y: clamp(e.y, 0, R.H) });
         R.selJoint = bone.to;
-        skelChanged(before, bone.name + ' added. Drag from its end dot to add the next bone, or rename it in the list.');
+        const joined = joinNewBone(bone);
+        skelChanged(before, bone.name + ' added' + (joined.length ? ', it moves ' + joined.join(', ') : '') + '. Drag from its end dot to add the next bone. Pick what it moves in the Bones list.', binds);
       }
       return;
     }
@@ -744,7 +778,7 @@ const Rigger = (() => {
     return sel;
   }
   const TOOL_NOTES = {
-    move: 'Drag each orange dot onto the joint it names. The purple dot is where everything hangs from.',
+    move: 'Drag each orange dot onto the joint it names. Drag a bone\'s end dot further out to make it longer. The purple dot is where everything hangs from.',
     add: 'Start on a dot (or anywhere on a bone) and pull out to where the new bone should end. Then pull again from its end dot to add more: tails, ears, hair, capes, tentacles.',
     split: 'Tap a bone to cut it in two, so it can bend in the middle. Split a long tail a few times to make it wavy.',
     delete: 'Tap a bone to delete it, with everything hanging from it. Undo brings it back.',
@@ -758,10 +792,17 @@ const Rigger = (() => {
     for (const [id, label] of [['move', 'Move dots'], ['add', 'Add bone'], ['split', 'Split'], ['delete', 'Delete']])
       tools.append(h('button', { class: R.boneTool === id ? 'on' : '', html: SVG['b' + id] + label, onclick: () => { R.boneTool = id; R.selJoint = null; hoverBone = -1; renderSide(); render(); q('.rg-hint').textContent = HINTS['2' + id]; } }));
     const bones = h('details', { class: 'rg-bones', open: R.bonesOpen, ontoggle: (e) => { R.bonesOpen = e.target.open; } }, h('summary', null, 'Bones (' + T().bones.length + ')'));
-    T().bones.forEach((b, i) => bones.append(h('div', { class: 'rg-bone' },
+    T().bones.forEach((b, i) => {
+      const shown = R.parts.filter((q) => q.visible !== false), movers = shown.filter((q) => boundIds(q).includes(b.id)), open = R.boneOpen === b.id;
+      bones.append(h('div', { class: 'rg-bone' },
       h('span', { class: 'rg-sw', style: 'background:' + b.color }),
       h('input', { value: b.name, maxlength: 28, spellcheck: 'false', 'aria-label': 'Bone name', onchange: (e) => { Skel.renameBone(R.skel, b.id, e.target.value.trim()); R.dirty = true; renderSide(); render(); } }),
-      i ? h('button', { class: 'rg-ib', title: 'Delete this bone', onclick: () => { const before = Skel.clone(R.skel), n = Skel.deleteBone(R.skel, b.id); skelChanged(before, (n > 1 ? 'Deleted ' + b.name + ' and ' + (n - 1) + ' more hanging from it' : 'Deleted ' + b.name) + ' (Undo brings it back)'); render(); } }, icon('trash')) : h('small', null, 'main'))));
+      h('button', { class: 'rg-moves-btn' + (open ? ' on' : '') + (movers.length ? '' : ' none'), title: 'Pick which parts this bone moves',
+        onclick: () => { R.boneOpen = open ? null : b.id; renderSide(); } }, movers.length ? movers.map((q) => q.name).join(', ') : 'Moves nothing'),
+      i ? h('button', { class: 'rg-ib', title: 'Delete this bone', onclick: () => { const before = Skel.clone(R.skel), n = Skel.deleteBone(R.skel, b.id); skelChanged(before, (n > 1 ? 'Deleted ' + b.name + ' and ' + (n - 1) + ' more hanging from it' : 'Deleted ' + b.name) + ' (Undo brings it back)'); render(); } }, icon('trash')) : h('small', null, 'main')));
+      if (open) bones.append(h('div', { class: 'rg-chips' }, h('small', null, 'Moves:'),
+        ...shown.map((q) => h('button', { class: 'rg-chip' + (movers.includes(q) ? ' on' : ''), onclick: () => toggleMoves(b, q) }, q.name))));
+    });
     body.append(...[
       h('div', { class: 'rg-label' }, 'Kind of skeleton'), kinds,
       h('div', { class: 'rg-label' }, 'What dragging does'), tools,
