@@ -400,19 +400,24 @@ const Timeline = {
     };
     this.slideRaf = requestAnimationFrame(step);
   },
-  /* Move a layer by dragging its name up or down (mouse: just drag; finger or Apple Pencil: hold it a moment,
-     then drag; a quick swipe still scrolls). A line shows where it lands and a label says what it will be part of.
-     Holding without moving opens the layer's menu. */
+  /* Move a layer by dragging its name or its layer button up or down. A line shows where it lands and a label says
+     what it will be part of.
+     - Mouse: just drag. The layer button: a finger or the Pencil drags at once too (it never scrolls; a tap opens the menu).
+     - The name with a finger or the Pencil: hold it a moment first (a quick swipe scrolls the layers), unless the layers
+       all fit (nothing to scroll); holding without moving opens the menu.
+     On the iPad, Safari kept stopping the pointer-event drag (Luke, 2026-12-14: "still does not work on iPad"), so there
+     fingers and the Pencil go through Safari's own touch events, which keep coming to the touched element whatever else
+     happens. Timeline.touchPath forces that path (tests). */
   layerDrag(row, el = row.select) {
-    el.addEventListener('touchmove', (ev) => { if (this.armedLayer === row) ev.preventDefault(); }, { passive: false });
-    el.addEventListener('pointerdown', (e) => {
-      if (e.button > 0 || Player.playing) return;
-      const l = row.layer, y0 = e.clientY, touch = e.pointerType !== 'mouse';
-      // With the Pencil or a finger you hold the name first (a quick swipe scrolls the layers), unless the layers all
-      // fit and there is nothing to scroll: then dragging a name moves the layer straight away (Luke couldn't move one).
+    const button = el === row.actions;
+    const ios = () => this.touchPath != null ? this.touchPath : /iPad|iPhone|iPod/.test(navigator.platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    el.addEventListener('touchmove', (ev) => { if (this.armedLayer === row && ev.cancelable) ev.preventDefault(); }, { passive: false });
+    // One drag from y0. Returns { move(y, ev), end(ok) }.
+    const begin = (y0, touch) => {
+      const l = row.layer;
       const fits = this.scroll.scrollHeight <= this.scroll.clientHeight + 1;
-      let armed = !touch || fits, held = false, dragging = false, drop = null, line = null, label = null;
-      if (touch && fits) { this.claimed = true; this.armedLayer = row; } // armed at once: Safari must not scroll from here either
+      let armed = !touch || fits || button, held = false, dragging = false, drop = null, line = null, label = null, over = false;
+      if (touch && armed) { this.claimed = true; this.armedLayer = row; } // armed at once: nothing may scroll from here
       const timer = armed ? 0 : setTimeout(() => {
         armed = held = true; this.armedLayer = row; this.claimed = true; row.element.classList.add('armed');
         try { navigator.vibrate && navigator.vibrate(8); } catch (_) {}
@@ -424,67 +429,95 @@ const Timeline = {
           if (y > b.top + b.height * 0.25 && y < b.bottom - b.height * 0.25) {
             if (x.kind === 'group' && !x.open && !Doc.isUnder(x, l)) return { into: x, row: list[k] }; // onto a closed group: inside it
             // onto a layer: it swaps places with it, so dragging down goes under it and dragging up goes over it
-            // (before, dropping on the row below put it back where it was: Luke "can not move layers")
             if (y > y0) return { k: k + 1, over: x, parentId: x.parent || null };
             return { k, below: x, parentId: x.parent || null };
           }
         }
         let k = list.findIndex((r) => { const b = r.element.getBoundingClientRect(); return y < b.top + b.height / 2; });
         if (k < 0) k = list.length;
-        const below = list[k] ? list[k].layer : null, over = list[k - 1] ? list[k - 1].layer : null;
-        const pb = below ? below.parent || null : null, po = over ? over.parent || null : null;
+        const below = list[k] ? list[k].layer : null, above = list[k - 1] ? list[k - 1].layer : null;
+        const pb = below ? below.parent || null : null, po = above ? above.parent || null : null;
         const depthOf = (id) => { const g = id && Doc.p.layers.find((x) => x.id === id); return g ? Doc.depth(g) + 1 : 0; };
-        return { k, below, over, parentId: pb === po ? pb : depthOf(pb) < depthOf(po) ? pb : po }; // at a group's edge: outside it
+        return { k, below, over: above, parentId: pb === po ? pb : depthOf(pb) < depthOf(po) ? pb : po }; // at a group's edge: outside it
       };
-      const quit = () => {
-        clearTimeout(timer); this.armedLayer = null; if (held || (touch && fits)) this.claimed = false; row.element.classList.remove('armed');
-        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      const quit = () => { over = true; clearTimeout(timer); this.armedLayer = null; if (touch) this.claimed = false; row.element.classList.remove('armed'); };
+      return {
+        started: () => dragging,
+        move: (y, ev) => {
+          if (over) return;
+          if (!armed) { if (Math.abs(y - y0) > 8) quit(); return; }
+          if (!dragging) {
+            if (Math.abs(y - y0) < (held ? 2 : 6)) { if (touch && ev.cancelable) ev.preventDefault(); return; }
+            dragging = true; Player.stop();
+            row.element.classList.add('lifted');
+            line = h('div', { class: 'tl-drop-line' }); document.body.append(line);
+            label = h('span', { class: 'tl-drop-label' }); row.element.querySelector('.tl-layer-head').append(label);
+          }
+          if (ev.cancelable) ev.preventDefault();
+          row.element.style.transform = `translateY(${y - y0}px)`;
+          const sb = this.scroll.getBoundingClientRect();
+          if (y < sb.top + 40) this.scroll.scrollTop -= 6; else if (y > sb.bottom - 20) this.scroll.scrollTop += 6;
+          const list = shown();
+          drop = where(y, list);
+          list.forEach((r) => r.element.classList.toggle('drop-into', !!drop.into && r === drop.row));
+          if (drop.into) line.style.display = 'none';
+          else {
+            const r = list[drop.k] || list[drop.k - 1], b = r ? r.element.getBoundingClientRect() : sb;
+            Object.assign(line.style, { display: '', left: sb.left + 'px', width: Math.min(sb.width, 260) + 'px', top: (list[drop.k] ? b.top - 2 : b.bottom - 1) + 'px' });
+          }
+          const g = drop.into || (drop.parentId && Doc.p.layers.find((x) => x.id === drop.parentId));
+          label.textContent = g ? 'In ' + g.name : 'On its own';
+          label.classList.toggle('alone', !g);
+        },
+        end: (ok) => {
+          if (over) return;
+          quit();
+          if (held || dragging) this.swallowAt = performance.now();
+          if (!dragging) {
+            if (held && ok) { Player.stop(); Doc.go(Doc.fi, Doc.p.layers.indexOf(l)); LayersPanel.actions(row.actions, l); }
+            return;
+          }
+          line && line.remove(); label && label.remove();
+          row.element.classList.remove('lifted'); row.element.style.transform = '';
+          this.layerRows.forEach((r) => r.element.classList.remove('drop-into'));
+          if (!ok || !drop) return;
+          if (drop.into) Doc.placeLayer(l, drop.into.id, null);
+          else if (drop.below) Doc.placeLayer(l, drop.parentId, drop.below);
+          else if (drop.over) Doc.placeLayer(l, drop.parentId, null, drop.over);
+        },
       };
+    };
+    // the mouse (and, off the iPad, fingers and pens): pointer events
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 || Player.playing || !Doc.p) return;
+      if (e.pointerType !== 'mouse' && ios()) return; // the iPad: the touch events below
+      const d = begin(e.clientY, e.pointerType !== 'mouse');
       const move = (ev) => {
         if (ev.pointerId !== e.pointerId) return;
-        if (!armed) { if (Math.abs(ev.clientY - y0) > 8) quit(); return; }
-        if (!dragging) {
-          if (Math.abs(ev.clientY - y0) < (held ? 2 : 6)) return;
-          dragging = true; Player.stop();
-          try { el.setPointerCapture(ev.pointerId); } catch (_) {}
-          row.element.classList.add('lifted');
-          line = h('div', { class: 'tl-drop-line' }); document.body.append(line);
-          label = h('span', { class: 'tl-drop-label' }); row.element.querySelector('.tl-layer-head').append(label);
-        }
-        ev.preventDefault();
-        row.element.style.transform = `translateY(${ev.clientY - y0}px)`;
-        const sb = this.scroll.getBoundingClientRect();
-        if (ev.clientY < sb.top + 40) this.scroll.scrollTop -= 6; else if (ev.clientY > sb.bottom - 20) this.scroll.scrollTop += 6;
-        const list = shown();
-        drop = where(ev.clientY, list);
-        list.forEach((r) => r.element.classList.toggle('drop-into', !!drop.into && r === drop.row));
-        if (drop.into) line.style.display = 'none';
-        else {
-          const r = list[drop.k] || list[drop.k - 1], b = r ? r.element.getBoundingClientRect() : sb;
-          Object.assign(line.style, { display: '', left: sb.left + 'px', width: Math.min(sb.width, 260) + 'px', top: (list[drop.k] ? b.top - 2 : b.bottom - 1) + 'px' });
-        }
-        const g = drop.into || (drop.parentId && Doc.p.layers.find((x) => x.id === drop.parentId));
-        label.textContent = g ? 'In ' + g.name : 'On its own';
-        label.classList.toggle('alone', !g);
+        d.move(ev.clientY, ev);
+        if (d.started() && !el.hasPointerCapture?.(e.pointerId)) { try { el.setPointerCapture(e.pointerId); } catch (_) {} }
       };
       const up = (ev) => {
         if (ev.pointerId !== e.pointerId) return;
-        quit();
-        if (held || dragging) this.swallowAt = performance.now();
-        if (!dragging) {
-          if (held && ev.type === 'pointerup') { Player.stop(); Doc.go(Doc.fi, Doc.p.layers.indexOf(l)); LayersPanel.actions(row.actions, l); }
-          return;
-        }
-        line && line.remove(); label && label.remove();
-        row.element.classList.remove('lifted'); row.element.style.transform = '';
-        this.layerRows.forEach((r) => r.element.classList.remove('drop-into'));
-        if (ev.type !== 'pointerup' || !drop) return;
-        if (drop.into) Doc.placeLayer(l, drop.into.id, null);
-        else if (drop.below) Doc.placeLayer(l, drop.parentId, drop.below);
-        else if (drop.over) Doc.placeLayer(l, drop.parentId, null, drop.over);
+        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        d.end(ev.type === 'pointerup');
       };
       document.addEventListener('pointermove', move, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
     });
+    // the iPad: a finger or the Pencil
+    el.addEventListener('touchstart', (e) => {
+      if (!ios() || Player.playing || !Doc.p || e.touches.length > 1) return;
+      const t = e.changedTouches[0], id = t.identifier, d = begin(t.clientY, true);
+      const mine = (ev) => [...ev.changedTouches].find((x) => x.identifier === id);
+      const move = (ev) => { const x = mine(ev); if (x) d.move(x.clientY, ev); };
+      const end = (ev) => {
+        const x = mine(ev);
+        if (!x) return;
+        el.removeEventListener('touchmove', move); el.removeEventListener('touchend', end); el.removeEventListener('touchcancel', end);
+        d.end(ev.type === 'touchend');
+      };
+      el.addEventListener('touchmove', move, { passive: false }); el.addEventListener('touchend', end); el.addEventListener('touchcancel', end);
+    }, { passive: true });
   },
   /* Redraw the layer cards' pictures (the current frame), a moment after drawing or moving frames. */
   cardsSoon() {

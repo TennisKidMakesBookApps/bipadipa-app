@@ -688,10 +688,34 @@ const Rigger = (() => {
      or the mouse drags straight away; a line shows where it lands. One undo step. */
   function dragRow(handle, rowEl, part) {
     handle.addEventListener('touchmove', (ev) => { if (ev.cancelable) ev.preventDefault(); }, { passive: false }); // Safari: never scroll from here
+    // the iPad: fingers and the Pencil go through Safari's touch events (see Timeline.layerDrag); elsewhere pointer events
+    const ios = () => Timeline.touchPath != null ? Timeline.touchPath : /iPad|iPhone|iPod/.test(navigator.platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     handle.addEventListener('pointerdown', (e) => {
-      if (e.button > 0 || !R) return;
+      if (e.button > 0 || !R || (e.pointerType !== 'mouse' && ios())) return;
       e.preventDefault();
-      const list = rowEl.parentElement, y0 = e.clientY;
+      const d = begin(e.clientY);
+      const move = (ev) => { if (ev.pointerId !== e.pointerId) return; d.move(ev.clientY, ev); if (d.started() && !handle.hasPointerCapture?.(e.pointerId)) { try { handle.setPointerCapture(e.pointerId); } catch (_) {} } };
+      const up = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        d.end(ev.type === 'pointerup');
+      };
+      document.addEventListener('pointermove', move, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    });
+    handle.addEventListener('touchstart', (e) => {
+      if (!R || !ios() || e.touches.length > 1) return;
+      const t = e.changedTouches[0], id = t.identifier, d = begin(t.clientY);
+      const mine = (ev) => [...ev.changedTouches].find((x) => x.identifier === id);
+      const move = (ev) => { const x = mine(ev); if (x) d.move(x.clientY, ev); };
+      const end = (ev) => {
+        if (!mine(ev)) return;
+        handle.removeEventListener('touchmove', move); handle.removeEventListener('touchend', end); handle.removeEventListener('touchcancel', end);
+        d.end(ev.type === 'touchend');
+      };
+      handle.addEventListener('touchmove', move, { passive: false }); handle.addEventListener('touchend', end); handle.addEventListener('touchcancel', end);
+    }, { passive: true });
+    function begin(y0) {
+      const list = rowEl.parentElement;
       let sc = list; while (sc && sc !== document.body && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
       let moving = false, line = null, to = -1, lastY = y0, timer = 0;
       const others = () => [...list.children].filter((r) => r !== rowEl && r.dataset && r.dataset.part);
@@ -710,13 +734,11 @@ const Rigger = (() => {
         if (d) { sc.scrollTop += d; place(); }
         timer = requestAnimationFrame(edge);
       };
-      const move = (ev) => {
-        if (ev.pointerId !== e.pointerId) return;
-        lastY = ev.clientY;
+      const move = (y, ev) => {
+        lastY = y;
         if (!moving) {
-          if (Math.abs(lastY - y0) < 4) return;
+          if (Math.abs(lastY - y0) < 4) { if (ev.cancelable) ev.preventDefault(); return; }
           moving = true;
-          try { handle.setPointerCapture(e.pointerId); } catch (_) {}
           rowEl.classList.add('rg-lifted');
           line = h('div', { class: 'rg-drop' }); list.append(line);
           timer = requestAnimationFrame(edge);
@@ -724,13 +746,11 @@ const Rigger = (() => {
         if (ev.cancelable) ev.preventDefault();
         place();
       };
-      const up = (ev) => {
-        if (ev.pointerId !== e.pointerId) return;
-        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      const end = (ok) => {
         cancelAnimationFrame(timer);
         if (!moving) return;
         line.remove(); rowEl.classList.remove('rg-lifted'); rowEl.style.transform = '';
-        if (ev.type !== 'pointerup' || to < 0 || !R) return;
+        if (!ok || to < 0 || !R) return;
         const top = R.parts.slice().reverse().filter((p) => p !== part); // top (in front) first, without it
         top.splice(to, 0, part);
         const next = top.reverse();
@@ -739,8 +759,8 @@ const Rigger = (() => {
         R.parts.splice(0, R.parts.length, ...next);
         pushParts(before); R.dirty = true; refresh();
       };
-      document.addEventListener('pointermove', move, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
-    });
+      return { move, end, started: () => moving };
+    }
   }
   function thumb(c, x0 = 0, y0 = 0) {
     const t = h('canvas', { width: 108, height: 72 });
