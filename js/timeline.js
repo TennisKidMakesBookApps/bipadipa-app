@@ -412,7 +412,7 @@ const Timeline = {
       // fit and there is nothing to scroll: then dragging a name moves the layer straight away (Luke couldn't move one).
       const fits = this.scroll.scrollHeight <= this.scroll.clientHeight + 1;
       let armed = !touch || fits, held = false, dragging = false, drop = null, line = null, label = null;
-      if (touch && fits) this.claimed = true;
+      if (touch && fits) { this.claimed = true; this.armedLayer = row; } // armed at once: Safari must not scroll from here either
       const timer = armed ? 0 : setTimeout(() => {
         armed = held = true; this.armedLayer = row; this.claimed = true; row.element.classList.add('armed');
         try { navigator.vibrate && navigator.vibrate(8); } catch (_) {}

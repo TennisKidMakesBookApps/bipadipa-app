@@ -360,7 +360,7 @@ html.light #timeline {
 
 /* moving a layer: drag its name (finger or Pencil: hold it a moment first) */
 /* finger and Pencil slides are done by UI.dragScroll (the same for both, and a slide never picks a frame) */
-#tl-scroll, .tl-layer-select, .mb-strip { touch-action: none; }
+#tl-scroll, .tl-layer-select, .tl-layer-actions, .mb-strip { touch-action: none; }
 .tl-layer-cell.lifted { box-shadow: 0 0 0 2px var(--flag), 0 6px 16px rgb(0 0 0 / .4); transform: translateY(-2px); z-index: 5; }
 .tl-layer-row.armed .tl-layer-head { background: var(--flag-soft); box-shadow: inset 0 0 0 2px var(--flag); }
 .tl-layer-row.lifted { z-index: 20; box-shadow: 0 8px 20px rgb(0 0 0 / .45); background: var(--panel); }

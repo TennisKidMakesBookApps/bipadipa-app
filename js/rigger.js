@@ -23,7 +23,9 @@ const Rigger = (() => {
   };
   const T = () => Skel.T(R.skel);
   const asLayers = () => R.parts.map((p) => ({ canvas: p.c, visible: p.visible !== false, x: p.x, y: p.y }));
-  const partsSig = () => R.parts.map((p) => p.id + (p.visible !== false ? '+' : '-') + (p.role || '') + '>' + (p.attach || '')).join(',');
+  // what the skeleton is built from; the parts' order (what is in front) doesn't change the bones, so it is left out:
+  // moving a part up or down must never rebuild the bones (and lose ones added by hand)
+  const partsSig = () => R.parts.map((p) => p.id + (p.visible !== false ? '+' : '-') + (p.role || '') + '>' + (p.attach || '')).sort().join(',');
   // Once any layer is told what it is (Left leg, Head 2...), the skeleton is built from those (Bones.buildFromParts)
   const usesRoles = () => R.parts.some((p) => p.visible !== false && p.role);
   const viewScale = () => view.getBoundingClientRect().width / R.W || 1;
@@ -681,6 +683,65 @@ const Rigger = (() => {
   /* ---------- right panel ---------- */
   const btn = (label, cls, fn, extra = {}) => h('button', { class: 'rg-btn ' + cls, onclick: fn, ...extra }, label);
   const toggle = (label, on, fn) => h('label', { class: 'rg-toggle' }, h('input', { type: 'checkbox', checked: on, onchange: (e) => fn(e.target.checked) }), label);
+  /* Hold a part's grip (or its picture) and drag it up or down: higher in the list = in front (Luke, 2026-12-13: holding
+     a part to move it did nothing, "nothing lifts"). The grip and picture don't scroll the list, so a finger, the Pencil
+     or the mouse drags straight away; a line shows where it lands. One undo step. */
+  function dragRow(handle, rowEl, part) {
+    handle.addEventListener('touchmove', (ev) => { if (ev.cancelable) ev.preventDefault(); }, { passive: false }); // Safari: never scroll from here
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 || !R) return;
+      e.preventDefault();
+      const list = rowEl.parentElement, y0 = e.clientY;
+      let sc = list; while (sc && sc !== document.body && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
+      let moving = false, line = null, to = -1, lastY = y0, timer = 0;
+      const others = () => [...list.children].filter((r) => r !== rowEl && r.dataset && r.dataset.part);
+      const place = () => {
+        const s0 = sc ? sc.scrollTop : 0;
+        rowEl.style.transform = `translateY(${lastY - y0 + (s0 - startScroll)}px)`;
+        const rs = others();
+        to = rs.filter((r) => { const b = r.getBoundingClientRect(); return b.top + b.height / 2 < lastY; }).length;
+        const lb = list.getBoundingClientRect(), ref = rs[to] || rs[to - 1], b = (ref || rowEl).getBoundingClientRect();
+        line.style.top = Math.round((rs[to] ? b.top - 3 : b.bottom + 1) - lb.top) + 'px';
+      };
+      const startScroll = sc ? sc.scrollTop : 0;
+      const edge = () => { // near the top or bottom of the panel: it scrolls along
+        if (!moving || !sc) return;
+        const b = sc.getBoundingClientRect(), d = lastY < b.top + 40 ? -8 : lastY > b.bottom - 40 ? 8 : 0;
+        if (d) { sc.scrollTop += d; place(); }
+        timer = requestAnimationFrame(edge);
+      };
+      const move = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        lastY = ev.clientY;
+        if (!moving) {
+          if (Math.abs(lastY - y0) < 4) return;
+          moving = true;
+          try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+          rowEl.classList.add('rg-lifted');
+          line = h('div', { class: 'rg-drop' }); list.append(line);
+          timer = requestAnimationFrame(edge);
+        }
+        if (ev.cancelable) ev.preventDefault();
+        place();
+      };
+      const up = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        cancelAnimationFrame(timer);
+        if (!moving) return;
+        line.remove(); rowEl.classList.remove('rg-lifted'); rowEl.style.transform = '';
+        if (ev.type !== 'pointerup' || to < 0 || !R) return;
+        const top = R.parts.slice().reverse().filter((p) => p !== part); // top (in front) first, without it
+        top.splice(to, 0, part);
+        const next = top.reverse();
+        if (next.every((p, k) => p === R.parts[k])) return;
+        const before = snapParts();
+        R.parts.splice(0, R.parts.length, ...next);
+        pushParts(before); R.dirty = true; refresh();
+      };
+      document.addEventListener('pointermove', move, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    });
+  }
   function thumb(c, x0 = 0, y0 = 0) {
     const t = h('canvas', { width: 108, height: 72 });
     const b = c.width && trimBounds(c);
@@ -748,15 +809,18 @@ const Rigger = (() => {
     R.parts.slice().reverse().forEach((part) => {
       const i = R.parts.indexOf(part);
       const mv = (to) => { if (to < 0 || to >= R.parts.length) return; const before = snapParts(); R.parts.splice(i, 1); R.parts.splice(to, 0, part); pushParts(before); R.dirty = true; refresh(); };
-      list.append(h('div', { class: 'rg-row on' },
-        thumb(part.c),
+      const grip = h('span', { class: 'rg-grip', title: 'Hold and drag to move it up or down' }, icon('grip')), pic = thumb(part.c);
+      const rowEl = h('div', { class: 'rg-row on', dataset: { part: part.id } },
+        grip, pic,
         h('div', { class: 'rg-nm' }, h('input', { value: part.name, maxlength: 28, spellcheck: 'false', 'aria-label': 'Part name', onchange: (e) => { part.name = e.target.value.trim() || part.name; R.dirty = true; } }),
           h('button', { class: 'rg-role' + (part.role ? ' set' : ''), title: 'What this layer is', onclick: () => { R.picking = part; renderSide(); } }, part.role || 'What is it?'),
           part.role && R.parts.filter((p) => p.role).length > 1 ? attachSelect(part) : null),
         h('div', { class: 'rg-ud' },
           h('button', { class: 'rg-ib', title: 'Move up (in front)', disabled: i === R.parts.length - 1, onclick: () => mv(i + 1) }, icon('chevron-up')),
           h('button', { class: 'rg-ib', title: 'Move down (behind)', disabled: i === 0, onclick: () => mv(i - 1) }, icon('chevron-down'))),
-        h('button', { class: 'rg-ib', title: 'Take this part out', onclick: () => { const before = snapParts(); R.parts.splice(i, 1); pushParts(before); R.dirty = true; refresh(); } }, icon('close'))));
+        h('button', { class: 'rg-ib', title: 'Take this part out', onclick: () => { const before = snapParts(); R.parts.splice(i, 1); pushParts(before); R.dirty = true; refresh(); } }, icon('close')));
+      dragRow(grip, rowEl, part); dragRow(pic, rowEl, part);
+      list.append(rowEl);
     });
     if (!R.parts.length) list.append(h('p', { class: 'rg-note' }, 'No parts yet. Tap layers below to add them.'));
     const avail = available();
@@ -814,7 +878,12 @@ const Rigger = (() => {
       h('div', { class: 'rg-label' }, 'Parts'),
     ].filter(Boolean));
     const list = h('div', { class: 'rg-list' });
-    for (const part of R.parts.slice().reverse()) list.append(h('div', { class: 'rg-row' }, thumb(part.c), h('div', { class: 'rg-nm' }, h('b', null, part.name), h('small', null, partInfo(part)))));
+    for (const part of R.parts.slice().reverse()) {
+      const grip = h('span', { class: 'rg-grip', title: 'Hold and drag to move it up or down' }, icon('grip')), pic = thumb(part.c);
+      const rowEl = h('div', { class: 'rg-row', dataset: { part: part.id } }, grip, pic, h('div', { class: 'rg-nm' }, h('b', null, part.name), h('small', null, partInfo(part))));
+      dragRow(grip, rowEl, part); dragRow(pic, rowEl, part);
+      list.append(rowEl);
+    }
     body.append(list);
     const touching = touchingParts();
     if (touching.length) body.append(h('p', { class: 'rg-note rg-tip' }, 'Tip: on "' + touching[0].name + '" an arm or leg touches the body, so it cannot swing away from it cleanly. For the cleanest bends, draw arms and legs on their own layers.'));
