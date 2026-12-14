@@ -685,7 +685,7 @@ const Rigger = (() => {
   const toggle = (label, on, fn) => h('label', { class: 'rg-toggle' }, h('input', { type: 'checkbox', checked: on, onchange: (e) => fn(e.target.checked) }), label);
   /* Hold a part's grip (or its picture) and drag it up or down: higher in the list = in front (Luke, 2026-12-13: holding
      a part to move it did nothing, "nothing lifts"). The grip and picture don't scroll the list, so a finger, the Pencil
-     or the mouse drags straight away; a line shows where it lands. One undo step. */
+     or the mouse drags straight away; it follows the finger and the other parts slide out of its way (Luke, 2026-12-14: "smooth"); letting go glides it into the gap. One undo step. */
   function dragRow(handle, rowEl, part) {
     handle.addEventListener('touchmove', (ev) => { if (ev.cancelable) ev.preventDefault(); }, { passive: false }); // Safari: never scroll from here
     // the iPad: fingers and the Pencil go through Safari's touch events (see Timeline.layerDrag); elsewhere pointer events
@@ -717,17 +717,24 @@ const Rigger = (() => {
     function begin(y0) {
       const list = rowEl.parentElement;
       let sc = list; while (sc && sc !== document.body && !/(auto|scroll)/.test(getComputedStyle(sc).overflowY)) sc = sc.parentElement;
-      let moving = false, line = null, to = -1, lastY = y0, timer = 0;
-      const others = () => [...list.children].filter((r) => r !== rowEl && r.dataset && r.dataset.part);
-      const place = () => {
-        const s0 = sc ? sc.scrollTop : 0;
-        rowEl.style.transform = `translateY(${lastY - y0 + (s0 - startScroll)}px)`;
-        const rs = others();
-        to = rs.filter((r) => { const b = r.getBoundingClientRect(); return b.top + b.height / 2 < lastY; }).length;
-        const lb = list.getBoundingClientRect(), ref = rs[to] || rs[to - 1], b = (ref || rowEl).getBoundingClientRect();
-        line.style.top = Math.round((rs[to] ? b.top - 3 : b.bottom + 1) - lb.top) + 'px';
+      let moving = false, to = -1, lastY = y0, timer = 0, rs = [], B = 0, natTop = 0, i0 = 0, startScroll = 0;
+      const nat = new Map(); // row → { top, h, c }: where it sits, and where it sits with the dragged row taken out
+      const lift = () => {
+        startScroll = sc ? sc.scrollTop : 0;
+        rs = [...list.children].filter((r) => r !== rowEl && r.dataset && r.dataset.part);
+        const b0 = rowEl.getBoundingClientRect(); natTop = b0.top + startScroll; B = b0.height;
+        for (const r of rs) { const b = r.getBoundingClientRect(), top = b.top + startScroll; nat.set(r, { top, h: b.height, c: top > natTop ? top - B : top }); r.style.transition = 'transform .16s ease'; }
+        i0 = rs.filter((r) => nat.get(r).top < natTop).length;
+        rowEl.style.transition = 'none';
+        rowEl.classList.add('rg-lifted');
       };
-      const startScroll = sc ? sc.scrollTop : 0;
+      // the dragged row follows the finger; the rows it has passed half-way slide to its other side
+      const place = () => {
+        const dy = lastY - y0 + ((sc ? sc.scrollTop : 0) - startScroll), p = natTop + dy;
+        rowEl.style.transform = `translateY(${dy}px)`;
+        to = rs.filter((r) => { const n = nat.get(r); return p > n.c + n.h / 2; }).length;
+        rs.forEach((r, i) => { const n = nat.get(r), d = n.c + (i >= to ? B : 0) - n.top, v = d ? `translateY(${d}px)` : ''; if (r.style.transform !== v) r.style.transform = v; });
+      };
       const edge = () => { // near the top or bottom of the panel: it scrolls along
         if (!moving || !sc) return;
         const b = sc.getBoundingClientRect(), d = lastY < b.top + 40 ? -8 : lastY > b.bottom - 40 ? 8 : 0;
@@ -739,8 +746,7 @@ const Rigger = (() => {
         if (!moving) {
           if (Math.abs(lastY - y0) < 4) { if (ev.cancelable) ev.preventDefault(); return; }
           moving = true;
-          rowEl.classList.add('rg-lifted');
-          line = h('div', { class: 'rg-drop' }); list.append(line);
+          lift();
           timer = requestAnimationFrame(edge);
         }
         if (ev.cancelable) ev.preventDefault();
@@ -749,15 +755,27 @@ const Rigger = (() => {
       const end = (ok) => {
         cancelAnimationFrame(timer);
         if (!moving) return;
-        line.remove(); rowEl.classList.remove('rg-lifted'); rowEl.style.transform = '';
-        if (!ok || to < 0 || !R) return;
-        const top = R.parts.slice().reverse().filter((p) => p !== part); // top (in front) first, without it
-        top.splice(to, 0, part);
-        const next = top.reverse();
-        if (next.every((p, k) => p === R.parts[k])) return;
-        const before = snapParts();
-        R.parts.splice(0, R.parts.length, ...next);
-        pushParts(before); R.dirty = true; refresh();
+        moving = false;
+        const go = ok && to >= 0 && to !== i0 && R;
+        // glide into the gap (or back home), then make the move
+        let off = 0;
+        if (go) { const n = rs[to] ? nat.get(rs[to]) : null, last = rs[rs.length - 1]; off = (n ? n.c : last ? nat.get(last).c + nat.get(last).h : natTop) - natTop; }
+        else rs.forEach((r) => { r.style.transform = ''; });
+        rowEl.style.transition = 'transform .14s ease'; rowEl.style.transform = off ? `translateY(${off}px)` : '';
+        setTimeout(() => {
+          for (const r of [rowEl, ...rs]) { r.style.transition = 'none'; r.style.transform = ''; }
+          rowEl.classList.remove('rg-lifted');
+          void list.offsetHeight;
+          for (const r of [rowEl, ...rs]) r.style.transition = '';
+          if (!go || !R) return;
+          const top = R.parts.slice().reverse().filter((p) => p !== part); // top (in front) first, without it
+          top.splice(to, 0, part);
+          const next = top.reverse();
+          if (next.every((p, k) => p === R.parts[k])) return;
+          const before = snapParts();
+          R.parts.splice(0, R.parts.length, ...next);
+          pushParts(before); R.dirty = true; refresh();
+        }, 150);
       };
       return { move, end, started: () => moving };
     }

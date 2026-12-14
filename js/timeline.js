@@ -400,8 +400,10 @@ const Timeline = {
     };
     this.slideRaf = requestAnimationFrame(step);
   },
-  /* Move a layer by dragging its name or its layer button up or down. A line shows where it lands and a label says
-     what it will be part of.
+  /* Move a layer by dragging its name or its layer button up or down. The layer follows the finger and the other layers
+     slide out of its way, so the gap shows where it lands (Luke, 2026-12-14: "smooth, no glitching"); a label says what
+     it will be part of. An open group brings its layers along. Over the middle of a closed group the gap closes and the
+     group lights up: let go there to put the layer inside it. On letting go the layer glides into the gap.
      - Mouse: just drag. The layer button: a finger or the Pencil drags at once too (it never scrolls; a tap opens the menu).
      - The name with a finger or the Pencil: hold it a moment first (a quick swipe scrolls the layers), unless the layers
        all fit (nothing to scroll); holding without moving opens the menu.
@@ -414,31 +416,63 @@ const Timeline = {
     el.addEventListener('touchmove', (ev) => { if (this.armedLayer === row && ev.cancelable) ev.preventDefault(); }, { passive: false });
     // One drag from y0. Returns { move(y, ev), end(ok) }.
     const begin = (y0, touch) => {
-      const l = row.layer;
-      const fits = this.scroll.scrollHeight <= this.scroll.clientHeight + 1;
-      let armed = !touch || fits || button, held = false, dragging = false, drop = null, line = null, label = null, over = false;
+      if (this.settling) return { started: () => false, move() {}, end() {} }; // the last one is still gliding into place
+      const l = row.layer, sc = this.scroll;
+      const fits = sc.scrollHeight <= sc.clientHeight + 1;
+      let armed = !touch || fits || button, held = false, dragging = false, drop = null, label = null, over = false;
+      let lastY = y0, raf = 0, block = [], others = [], B = 0, natTop = 0, s0 = 0, i0 = 0;
+      const nat = new Map(); // row → { top, h, c }: where it sits (content pixels), and where it sits with the dragged rows taken out
       if (touch && armed) { this.claimed = true; this.armedLayer = row; } // armed at once: nothing may scroll from here
       const timer = armed ? 0 : setTimeout(() => {
         armed = held = true; this.armedLayer = row; this.claimed = true; row.element.classList.add('armed');
         try { navigator.vibrate && navigator.vibrate(8); } catch (_) {}
       }, 280);
-      const shown = () => this.layerRows.filter((r) => r !== row && !r.folded).reverse(); // top first
-      const where = (y, list) => {
-        for (let k = 0; k < list.length; k++) {
-          const b = list[k].element.getBoundingClientRect(), x = list[k].layer;
-          if (y > b.top + b.height * 0.25 && y < b.bottom - b.height * 0.25) {
-            if (x.kind === 'group' && !x.open && !Doc.isUnder(x, l)) return { into: x, row: list[k] }; // onto a closed group: inside it
-            // onto a layer: it swaps places with it, so dragging down goes under it and dragging up goes over it
-            if (y > y0) return { k: k + 1, over: x, parentId: x.parent || null };
-            return { k, below: x, parentId: x.parent || null };
-          }
+      const isClosed = (x) => x.kind === 'group' && !x.open;
+      const depthOf = (id) => { const g = id && Doc.p.layers.find((x) => x.id === id); return g ? Doc.depth(g) + 1 : 0; };
+      const lift = () => {
+        const rows = this.layerRows.filter((r) => !r.folded).reverse(); // top first
+        block = rows.filter((r) => r === row || Doc.isUnder(r.layer, l)); // an open group brings its layers along
+        others = rows.filter((r) => !block.includes(r));
+        s0 = sc.scrollTop;
+        for (const r of rows) { r.element.style.transform = ''; const b = r.element.getBoundingClientRect(); nat.set(r, { top: b.top + s0, h: b.height }); }
+        natTop = nat.get(row).top;
+        B = block.reduce((s, r) => s + nat.get(r).h, 0);
+        for (const r of others) { const n = nat.get(r); n.c = n.top > natTop ? n.top - B : n.top; }
+        i0 = others.filter((r) => nat.get(r).top < natTop).length;
+        block.forEach((r) => { r.element.classList.add(r === row ? 'lifted' : 'carried'); r.element.style.transition = 'none'; });
+        others.forEach((r) => { r.element.style.transition = 'transform .16s ease'; });
+        label = h('span', { class: 'tl-drop-label' }); row.element.querySelector('.tl-layer-head').append(label);
+      };
+      const place = () => {
+        const dy = lastY - y0 + (sc.scrollTop - s0), p = natTop + dy;
+        for (const r of block) r.element.style.transform = `translateY(${dy}px)`;
+        // over the middle of a closed group: into it (the gap closes)
+        const into = others.find((r) => isClosed(r.layer) && Math.abs(p - nat.get(r).c) < nat.get(r).h * 0.3) || null;
+        // the rows the dragged one has passed half-way go to its other side
+        const k = others.filter((r) => { const n = nat.get(r); return p > n.c + (isClosed(r.layer) ? 0 : n.h / 2); }).length;
+        others.forEach((r, i) => {
+          const n = nat.get(r), d = n.c + (!into && i >= k ? B : 0) - n.top, v = d ? `translateY(${d}px)` : '';
+          if (r.element.style.transform !== v) r.element.style.transform = v;
+          r.element.classList.toggle('drop-into', r === into);
+        });
+        row.element.classList.toggle('going-in', !!into); // see-through, so the lit-up group shows under it
+        if (into) drop = { into: into.layer, row: into };
+        else {
+          const above = others[k - 1] ? others[k - 1].layer : null, below = others[k] ? others[k].layer : null;
+          const pb = below ? below.parent || null : null, po = above ? above.parent || null : null;
+          const parentId = above && above.kind === 'group' && above.open && pb === above.id ? above.id // right under an open group's name: at its top
+            : pb === po ? pb : depthOf(pb) < depthOf(po) ? pb : po; // at a group's edge: outside it
+          drop = { k, below, over: above, parentId, same: k === i0 && parentId === (l.parent || null) };
         }
-        let k = list.findIndex((r) => { const b = r.element.getBoundingClientRect(); return y < b.top + b.height / 2; });
-        if (k < 0) k = list.length;
-        const below = list[k] ? list[k].layer : null, above = list[k - 1] ? list[k - 1].layer : null;
-        const pb = below ? below.parent || null : null, po = above ? above.parent || null : null;
-        const depthOf = (id) => { const g = id && Doc.p.layers.find((x) => x.id === id); return g ? Doc.depth(g) + 1 : 0; };
-        return { k, below, over: above, parentId: pb === po ? pb : depthOf(pb) < depthOf(po) ? pb : po }; // at a group's edge: outside it
+        const g = drop.into || (drop.parentId && Doc.p.layers.find((x) => x.id === drop.parentId));
+        label.textContent = g ? 'In ' + g.name : 'On its own';
+        label.classList.toggle('alone', !g);
+      };
+      const edge = () => { // held near the top or bottom: the layers scroll along
+        if (!dragging) return;
+        const b = sc.getBoundingClientRect(), d = lastY < b.top + 40 ? -6 : lastY > b.bottom - 20 ? 6 : 0;
+        if (d) { const was = sc.scrollTop; sc.scrollTop += d; if (sc.scrollTop !== was) { this.scheduleLayerWindow(); place(); } }
+        raf = requestAnimationFrame(edge);
       };
       const quit = () => { over = true; clearTimeout(timer); this.armedLayer = null; if (touch) this.claimed = false; row.element.classList.remove('armed'); };
       return {
@@ -446,44 +480,44 @@ const Timeline = {
         move: (y, ev) => {
           if (over) return;
           if (!armed) { if (Math.abs(y - y0) > 8) quit(); return; }
+          lastY = y;
           if (!dragging) {
             if (Math.abs(y - y0) < (held ? 2 : 6)) { if (touch && ev.cancelable) ev.preventDefault(); return; }
             dragging = true; Player.stop();
-            row.element.classList.add('lifted');
-            line = h('div', { class: 'tl-drop-line' }); document.body.append(line);
-            label = h('span', { class: 'tl-drop-label' }); row.element.querySelector('.tl-layer-head').append(label);
+            row.element.classList.remove('armed');
+            lift();
+            raf = requestAnimationFrame(edge);
           }
           if (ev.cancelable) ev.preventDefault();
-          row.element.style.transform = `translateY(${y - y0}px)`;
-          const sb = this.scroll.getBoundingClientRect();
-          if (y < sb.top + 40) this.scroll.scrollTop -= 6; else if (y > sb.bottom - 20) this.scroll.scrollTop += 6;
-          const list = shown();
-          drop = where(y, list);
-          list.forEach((r) => r.element.classList.toggle('drop-into', !!drop.into && r === drop.row));
-          if (drop.into) line.style.display = 'none';
-          else {
-            const r = list[drop.k] || list[drop.k - 1], b = r ? r.element.getBoundingClientRect() : sb;
-            Object.assign(line.style, { display: '', left: sb.left + 'px', width: Math.min(sb.width, 260) + 'px', top: (list[drop.k] ? b.top - 2 : b.bottom - 1) + 'px' });
-          }
-          const g = drop.into || (drop.parentId && Doc.p.layers.find((x) => x.id === drop.parentId));
-          label.textContent = g ? 'In ' + g.name : 'On its own';
-          label.classList.toggle('alone', !g);
+          place();
         },
         end: (ok) => {
           if (over) return;
-          quit();
+          quit(); cancelAnimationFrame(raf);
           if (held || dragging) this.swallowAt = performance.now();
           if (!dragging) {
             if (held && ok) { Player.stop(); Doc.go(Doc.fi, Doc.p.layers.indexOf(l)); LayersPanel.actions(row.actions, l); }
             return;
           }
-          line && line.remove(); label && label.remove();
-          row.element.classList.remove('lifted'); row.element.style.transform = '';
-          this.layerRows.forEach((r) => r.element.classList.remove('drop-into'));
-          if (!ok || !drop) return;
-          if (drop.into) Doc.placeLayer(l, drop.into.id, null);
-          else if (drop.below) Doc.placeLayer(l, drop.parentId, drop.below);
-          else if (drop.over) Doc.placeLayer(l, drop.parentId, null, drop.over);
+          label && label.remove();
+          const go = ok && drop && !drop.same, all = [...block, ...others];
+          // glide into the gap (or back home), then make the move: the rows are then already where the move puts them
+          let to = 0;
+          if (go && drop.into) to = nat.get(drop.row).c - natTop;
+          else if (go) { const n = others[drop.k] ? nat.get(others[drop.k]) : null, last = others[others.length - 1]; to = (n ? n.c : last ? nat.get(last).c + nat.get(last).h : natTop) - natTop; }
+          if (!go) others.forEach((r) => { r.element.style.transform = ''; r.element.classList.remove('drop-into'); });
+          for (const r of block) { r.element.style.transition = 'transform .14s ease'; r.element.style.transform = to ? `translateY(${to}px)` : ''; }
+          this.settling = true;
+          setTimeout(() => {
+            this.settling = false;
+            for (const r of all) { r.element.style.transition = 'none'; r.element.style.transform = ''; r.element.classList.remove('lifted', 'carried', 'drop-into', 'going-in'); }
+            void sc.offsetHeight;
+            for (const r of all) r.element.style.transition = '';
+            if (!go || !Doc.p) return;
+            if (drop.into) Doc.placeLayer(l, drop.into.id, null);
+            else if (drop.below) Doc.placeLayer(l, drop.parentId, drop.below);
+            else if (drop.over) Doc.placeLayer(l, drop.parentId, null, drop.over);
+          }, 150);
         },
       };
     };
