@@ -325,7 +325,8 @@ const Timeline = {
         Doc.go(Doc.fi, li);
       } });
       const visibility = h('button', { class: 'tl-layer-visibility', onclick: () => { Doc.layerProp(layer, 'visible', !layer.visible); } });
-      const actions = h('button', { class: 'tl-layer-actions', 'aria-haspopup': 'menu', onclick: e => {
+      const actions = h('button', { class: 'tl-layer-actions', 'aria-haspopup': 'menu', title: 'Tap: layer menu. Hold and drag: move the layer up or down', onclick: e => {
+        if (performance.now() - (this.swallowAt || 0) < 450) return; // the end of a hold or a drag
         Player.stop(); Doc.go(Doc.fi, li); LayersPanel.actions(e.currentTarget, layer);
       } }, icon('layers'));
       const element = h('div', { class: 'tl-layer-row' + (layer.parent ? ' tl-in-group' : '') + (layer.kind === 'group' ? ' tl-group' : ''), dataset: { layerId: layer.id }, role: 'group' },
@@ -339,6 +340,7 @@ const Timeline = {
       if (depth) select.style.paddingLeft = 8 + Math.min(depth, 4) * 14 + 'px';
       this.syncLayerHead(row);
       this.layerDrag(row);
+      this.layerDrag(row, actions); // hold the layer button and drag to move the layer too (Luke, 2026-12-13)
       return row;
     });
     this.layersEl.append(...this.layerRows.map(row => row.element).reverse());
@@ -401,8 +403,7 @@ const Timeline = {
   /* Move a layer by dragging its name up or down (mouse: just drag; finger or Apple Pencil: hold it a moment,
      then drag; a quick swipe still scrolls). A line shows where it lands and a label says what it will be part of.
      Holding without moving opens the layer's menu. */
-  layerDrag(row) {
-    const el = row.select;
+  layerDrag(row, el = row.select) {
     el.addEventListener('touchmove', (ev) => { if (this.armedLayer === row) ev.preventDefault(); }, { passive: false });
     el.addEventListener('pointerdown', (e) => {
       if (e.button > 0 || Player.playing) return;
@@ -422,6 +423,9 @@ const Timeline = {
           const b = list[k].element.getBoundingClientRect(), x = list[k].layer;
           if (y > b.top + b.height * 0.25 && y < b.bottom - b.height * 0.25) {
             if (x.kind === 'group' && !x.open && !Doc.isUnder(x, l)) return { into: x, row: list[k] }; // onto a closed group: inside it
+            // onto a layer: it swaps places with it, so dragging down goes under it and dragging up goes over it
+            // (before, dropping on the row below put it back where it was: Luke "can not move layers")
+            if (y > y0) return { k: k + 1, over: x, parentId: x.parent || null };
             return { k, below: x, parentId: x.parent || null };
           }
         }

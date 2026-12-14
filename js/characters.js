@@ -178,8 +178,9 @@ const Characters = {
     const same = src.width === p.width && src.height === p.height;
     const k = same ? 1 : Math.min(p.width / src.width, p.height / src.height);
     const dx = same ? 0 : (p.width - src.width * k) / 2, dy = same ? 0 : (p.height - src.height * k) / 2;
-    // a plain character goes onto your layers in order (Luke); a rigged one keeps its own group (below)
-    if (!src.layers.some((l) => l.rig)) { this.putPlain(src, k, dx, dy); return; }
+    // Every character comes in as its own group (Luke, 2026-12-13: "it should add already grouped"), rigged or not.
+    // A plain one comes in closed, so it works like one layer (open it to work on a part).
+    const plain = !src.layers.some((l) => l.rig);
     const idMap = new Map(src.layers.map((l) => [l.id, uid()]));
     const frameIds = src.frames.map((_, n) => null);
     const layers = src.layers.map((l) => {
@@ -203,7 +204,7 @@ const Characters = {
       top = tops[0];
       if (/^(Layer|Group) \d+$/.test(top.name)) top.name = src.name;
     } else {
-      top = { ...Doc.newGroup(src.name), open: true };
+      top = { ...Doc.newGroup(src.name), open: !plain };
       for (const l of tops) l.parent = top.id;
       layers.push(top);
     }
@@ -249,75 +250,6 @@ const Characters = {
     Timeline.rebuild();
     const count = layers.filter((l) => l.kind !== 'group').length;
     UI.toast(`Put in ${name}: ${count} layer${count === 1 ? '' : 's'}` + (src.frames.length > 1 ? `, ${src.frames.length} frames` : '') + (rigged ? '. Pose it with the Rig tool.' : ''), 3400);
-  },
-  /* A character without a rig: its top layer goes onto the layer you are on, its next layer onto the layer below
-     that, and so on (Luke: "if it is on top of a layer then it is on top"). Layers are made under the last one when
-     there are not enough. Its drawings land on top of what is already there. p.layers is bottom first. */
-  putPlain(src, k, dx, dy) {
-    const p = Doc.p, fi = Doc.fi, name = src.name;
-    const parts = src.layers.filter((l) => l.kind !== 'group').reverse(); // top first
-    if (!parts.length) { UI.toast('That character is empty'); return; }
-    const cur = p.layers[Doc.li];
-    const free = (l) => l.kind !== 'group' && !Doc.ancestors(l).some((g) => g.rig) && !l.rig;
-    const scaled = new Map();
-    const pic = (d) => {
-      let s = scaled.get(d);
-      if (!s) {
-        let c;
-        if (k !== 1) {
-          c = createCanvas(Math.max(1, Math.round(d.canvas.width * k)), Math.max(1, Math.round(d.canvas.height * k)));
-          const cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(d.canvas, 0, 0, c.width, c.height);
-        } else c = d.canvas;
-        s = { c, x: Math.round(d.x * k + dx), y: Math.round(d.y * k + dy) };
-        scaled.set(d, s);
-      }
-      return s;
-    };
-    // drawing on top of a cell gives a new cell (a held drawing is shared by its frames and must not change)
-    const onto = (old, s) => {
-      if (!old || !old.canvas) return new Cell(copyCanvas(s.c), s.x, s.y);
-      const x0 = Math.min(old.x, s.x), y0 = Math.min(old.y, s.y);
-      const x1 = Math.max(old.x + old.canvas.width, s.x + s.c.width), y1 = Math.max(old.y + old.canvas.height, s.y + s.c.height);
-      const c = createCanvas(x1 - x0, y1 - y0), cx = c.getContext('2d');
-      cx.drawImage(old.canvas, old.x - x0, old.y - y0);
-      cx.drawImage(s.c, s.x - x0, s.y - y0);
-      return new Cell(c, x0, y0);
-    };
-    let made = 0;
-    if (Doc.active) { Doc.compact(Doc.active); Doc.active = null; }
-    Doc.change('Put in ' + name, () => {
-      // your layers from the one you are on downwards
-      const start = cur ? p.layers.indexOf(cur) : p.layers.length - 1;
-      const targets = [];
-      for (let i = start; i >= 0 && targets.length < parts.length; i--) if (free(p.layers[i])) targets.push(p.layers[i]);
-      while (targets.length < parts.length) {
-        const last = targets[targets.length - 1];
-        const at = last ? p.layers.indexOf(last) : 0;
-        const l = { ...Doc.newLayer(parts[targets.length].name || 'Layer'), parent: last ? last.parent || null : null };
-        p.layers.splice(at, 0, l);
-        targets.push(l); made++;
-      }
-      while (p.frames.length < fi + src.frames.length) p.frames.push(Doc.newFrame());
-      const done = new Map(); // a drawing held over frames stays one drawing
-      src.frames.forEach((sf, n) => {
-        const f = p.frames[fi + n];
-        parts.forEach((part, j) => {
-          const d = sf.cells[part.id];
-          if (!d) return;
-          const t = targets[j], old = f.cells[t.id], key = d;
-          const hit = done.get(key);
-          if (hit && hit.old === old) { f.cells[t.id] = hit.cell; return; }
-          const cell = onto(old, pic(d));
-          done.set(key, { old, cell });
-          f.cells[t.id] = cell;
-        });
-        f.v++;
-      });
-      if (cur) Doc.li = p.layers.indexOf(cur);
-    });
-    Timeline.rebuild();
-    UI.toast(`Put in ${name} on ${parts.length} layer${parts.length === 1 ? '' : 's'}` + (made ? ` (${made} new)` : '') +
-      (src.frames.length > 1 ? `, ${src.frames.length} frames` : ''), 3400);
   },
   /* A stored character: { name, width, height, layers (rigs read), frames: [{ id, cells: { layerId: {canvas, x, y} } }] }.
      A stretched drawing is the same object on each of its frames. */
