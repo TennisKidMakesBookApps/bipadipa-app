@@ -708,7 +708,7 @@ if (/^https?:/.test(location.protocol)) {
 }
 
 /* ---------- start ---------- */
-(function boot() {
+function boot() {
   const missing = ['Icons', 'GIFEncoder', 'ZipKit', 'encodeWAV', 'SFX'].filter((n) => { try { return typeof eval(n) === 'undefined'; } catch (_) { return true; } });
   if (missing.length) console.warn('Missing libraries:', missing.join(', '));
   Prefs.load();
@@ -725,4 +725,5 @@ if (/^https?:/.test(location.protocol)) {
   const bootstrap = window.BipaUpdates;
   if (bootstrap.register) bootstrap.register(DesktopUpdates, firstScreen);
   Promise.resolve(firstScreen).then(() => Gallery.addExample());
-})();
+}
+if (Gate.needed()) Gate.pass().then(boot); else boot(); // the website copy is locked (gate.js)
