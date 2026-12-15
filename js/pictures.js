@@ -81,6 +81,7 @@ const Pictures = {
         added++;
       } catch (e) { console.warn('My Pictures:', e); bad++; }
     }
+    this.lastBad = bad;
     if (bad) UI.toast(bad === 1 ? "One picture couldn't be added" : `${bad} pictures couldn't be added`, 3500);
     else if (same && !added) UI.toast(same === 1 ? 'That picture is already here' : 'Those pictures are already here');
     this.draw();
@@ -203,6 +204,65 @@ const Pictures = {
     return ok;
   },
 
+  /* ---------- the box: pictures sent to the iPad with a push (Luke, 2026-12-15) ----------
+     The website is public, so a sent picture is locked (AES-256-GCM, name included) before it goes there, by
+     tools/send-pictures.mjs. box/box.json = { v, salt, iter, items: [{ id, iv }] }, box/<id>.bin = the locked picture.
+     The code is typed in once on the iPad (localStorage) and is never on the website. Each picture comes in once, so a
+     deleted one stays deleted. Only on the website copy (a page opened from disk can't read the box). */
+  BOX: 'bipadipa-box-code', GOT: 'bipadipa-box-got',
+  hasBox() { return /^https?:$/.test(location.protocol); },
+  boxCode() { try { return localStorage.getItem(this.BOX) || ''; } catch (_) { return ''; } },
+  async boxKey(code, box) {
+    const raw = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: this.bytes(box.salt), iterations: box.iter }, raw, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  },
+  bytes(b64) { return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); },
+  /* Take in what is new in the box. Throws with .wrong when the code doesn't fit. Returns how many came in. */
+  async openBox(code = this.boxCode()) {
+    if (!code || !this.hasBox() || this.boxBusy) return 0;
+    this.boxBusy = true;
+    try {
+      const res = await fetch('box/box.json', { cache: 'no-store' });
+      if (!res.ok) throw new Error('The box could not be reached. Try again in a minute.');
+      const box = await res.json(), got = new Set(JSON.parse(localStorage.getItem(this.GOT) || '[]'));
+      const fresh = box.items.filter((it) => !got.has(it.id));
+      let n = 0;
+      if (!fresh.length && code === this.boxCode()) return 0;
+      const key = await this.boxKey(code, box);
+      for (const it of fresh.length ? fresh : box.items.slice(-1)) { // (none new: one is opened just to check the code)
+        const r = await fetch(`box/${it.id}.bin`, { cache: 'no-store' });
+        if (!r.ok) throw new Error('The box could not be reached. Try again in a minute.');
+        let d;
+        try { d = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: this.bytes(it.iv), additionalData: new TextEncoder().encode(it.id) }, key, await r.arrayBuffer())); } catch (_) { throw Object.assign(new Error("That code isn't right. Check it and try again."), { wrong: true }); }
+        if (got.has(it.id)) continue;
+        const len = d[0] * 256 + d[1], head = JSON.parse(new TextDecoder().decode(d.subarray(2, 2 + len)));
+        n += await this.add([new File([d.subarray(2 + len)], head.name, { type: head.type })]);
+        if (this.lastBad) throw new Error('This device could not save the picture.');
+        got.add(it.id);
+        localStorage.setItem(this.GOT, JSON.stringify([...got]));
+      }
+      if (n) UI.toast(n === 1 ? 'A new picture is in My Pictures' : `${n} new pictures are in My Pictures`, 4000);
+      return n;
+    } finally { this.boxBusy = false; }
+  },
+  askCode() {
+    const inp = h('input', { type: 'text', class: 'inp', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXX-XXXX-XXXX-XXXX', 'aria-label': 'Your code', autofocus: true });
+    const note = h('p', { class: 'pics-status', role: 'status' });
+    const go = async () => {
+      const code = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (!code) { note.textContent = 'Type your code first.'; return false; }
+      note.classList.remove('bad'); note.textContent = 'Opening…';
+      try { await this.openBox(code); } catch (e) { note.classList.add('bad'); note.textContent = e instanceof TypeError ? 'No internet. Try again when you are online.' : e.message; return false; }
+      localStorage.setItem(this.BOX, code);
+      this.draw();
+      return true;
+    };
+    const m = UI.modal({ title: 'Enter your code', body: h('div', { class: 'pics-key' }, h('p', null, 'Pictures sent to you open with your code. You only do this once on this device.'), inp, note),
+      buttons: [{ label: 'Cancel' }, { label: 'Open', primary: true, onClick: go }] });
+    inp.addEventListener('keydown', async (e) => { if (e.key === 'Enter') { e.preventDefault(); if (await go()) m.close(); } });
+  },
+  checkBox() { this.openBox().catch((e) => console.warn('My Pictures box:', e.message)); },
+
   /* ---------- the window ---------- */
   open() {
     if (this.win) return;
@@ -212,18 +272,19 @@ const Pictures = {
     this.body = h('div', { class: 'pics' },
       h('div', { class: 'pics-bar' },
         h('button', { class: 'primary', onclick: async () => { const f = await pickFiles('image/*', true); if (f.length) this.add(f); } }, icon('plus'), 'Add pictures'),
-        this.status, this.syncBtn),
+        this.status, this.codeBtn = h('button', { class: 'btn small', onclick: () => this.askCode() }, 'Enter code'), this.syncBtn),
       this.grid);
     this.urls = [];
     const timer = setInterval(() => { if (!document.hidden) this.sync(); }, 60000);
     this.win = UI.modal({ title: 'My Pictures', body: this.body, cls: 'wide', onClose: () => {
       clearInterval(timer);
       this.urls.forEach((u) => URL.revokeObjectURL(u));
-      this.win = this.grid = this.status = this.syncBtn = null;
+      this.win = this.grid = this.status = this.syncBtn = this.codeBtn = null;
     } });
     this.draw();
     this.say(this.state, this.failed);
     this.sync();
+    this.checkBox();
   },
   async draw() {
     if (!this.grid) return;
@@ -232,6 +293,7 @@ const Pictures = {
     if (!this.grid) return;
     this.urls.forEach((u) => URL.revokeObjectURL(u));
     this.urls = [];
+    this.codeBtn.classList.toggle('hidden', !this.hasBox() || !!this.boxCode());
     this.syncBtn.textContent = this.key() ? 'Sync settings' : 'Sync iPad and PC';
     this.grid.replaceChildren(...(recs.length ? recs.map((r) => {
       const u = r.thumb ? URL.createObjectURL(r.thumb) : '', label = r.name.replace(/\.[^.]*$/, '');
@@ -281,8 +343,8 @@ const Pictures = {
     inp.addEventListener('keydown', async (e) => { if (e.key === 'Enter') { e.preventDefault(); if (await go()) m.close(); } });
   },
   init() {
-    setTimeout(() => this.sync(), 3000);
+    setTimeout(() => { this.sync(); this.checkBox(); }, 3000);
     window.addEventListener('online', () => this.sync());
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.sync(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { this.sync(); this.checkBox(); } });
   },
 };
