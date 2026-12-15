@@ -30,12 +30,12 @@ const Reference = {
     const [file] = await pickFiles('image/*');
     if (file) await this.use(file);
   },
-  async use(file) {
+  async use(file, mode = null) { // mode: 'side' | 'trace' (none: as it was)
     if (!file || !Doc.p) return;
     let image;
     try { image = await blobToCanvas(file); } catch (e) { UI.alert('That photo could not be opened', 'Try a JPG or PNG picture.'); return; }
     const old = Doc.p.ref;
-    Doc.p.ref = { blob: file, image, mode: old ? old.mode : 'side', opacity: old ? old.opacity : 0.4, above: old ? old.above : false, x: 0, y: 0, s: 1, hidden: false };
+    Doc.p.ref = { blob: file, image, mode: mode || (old ? old.mode : 'side'), opacity: old ? old.opacity : 0.4, above: old ? old.above : false, x: 0, y: 0, s: 1, hidden: false };
     this.side = { zoom: 1, x: 0, y: 0 };
     this.changed();
     UI.toast(Doc.p.ref.mode === 'side' ? 'Photo shown next to your paper. Switch to Trace to see it through the paper.' : 'Photo shown through your paper. Draw over it!', 3600);
@@ -143,6 +143,7 @@ const Reference = {
         h('button', { class: 'btn small', onclick: () => { UI.closeFloat(); this.choose(); } }, icon('image'), 'Other photo…'),
         h('button', { class: 'btn small', onclick: () => { UI.closeFloat(); this.remove(); UI.toast('Photo removed'); } }, icon('trash'), 'Remove')));
     }
+    box.append(h('button', { class: 'btn', onclick: () => { UI.closeFloat(); Pictures.open(); } }, icon('folder'), 'My Pictures'));
     UI.popover(anchor, box, 'ref-pop-wrap');
   },
 };

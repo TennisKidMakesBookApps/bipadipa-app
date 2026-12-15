@@ -719,6 +719,7 @@ if (/^https?:/.test(location.protocol)) {
   LayersPanel.init();
   Timeline.init();
   Reference.init();
+  Pictures.init();
   Editor.init();
   const firstScreen = DesktopUpdates.start() || Gallery.show();
   const bootstrap = window.BipaUpdates;
