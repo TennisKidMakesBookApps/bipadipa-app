@@ -5,10 +5,12 @@
    It keeps people out, but not somebody who knows coding: the app's files are public. Nothing of Luke's is in them.
    If the code changes: make a new SALT and CHECK = sha256(PBKDF2-SHA256(code, SALT, 600000, 32 bytes)). */
 const Gate = {
+  ON: false, // Luke, 2026-12-16: "for now just take the code off entirely". true = the lock is back, same code
   SALT: 'VR5Zl9+jLyWDjX8wXzbUOQ==',
   CHECK: 'fae41ba0834c09afdbf8fdb35b43db4b6115227a9bfde5bb5f0e81777674e346',
   KEY: 'bipadipa-gate', BOX: 'bipadipa-box-code',
   needed() {
+    if (!this.ON) return false;
     if (!/^https?:$/.test(location.protocol)) return false;
     try { return localStorage.getItem(this.KEY) !== this.CHECK; } catch (_) { return true; }
   },
