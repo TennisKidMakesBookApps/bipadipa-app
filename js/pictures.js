@@ -241,7 +241,7 @@ const Pictures = {
         got.add(it.id);
         localStorage.setItem(this.GOT, JSON.stringify([...got]));
       }
-      if (n) UI.toast(n === 1 ? 'A new picture is in My Pictures' : `${n} new pictures are in My Pictures`, 4000);
+      if (n) UI.toast(n === 1 ? 'A new picture is in your photo library' : `${n} new pictures are in your photo library`, 4000);
       return n;
     } finally { this.boxBusy = false; }
   },
@@ -276,7 +276,7 @@ const Pictures = {
       this.grid);
     this.urls = [];
     const timer = setInterval(() => { if (!document.hidden) this.sync(); }, 60000);
-    this.win = UI.modal({ title: 'My Pictures', body: this.body, cls: 'wide', onClose: () => {
+    this.win = UI.modal({ title: 'In-app photo library', body: this.body, cls: 'wide', onClose: () => {
       clearInterval(timer);
       this.urls.forEach((u) => URL.revokeObjectURL(u));
       this.win = this.grid = this.status = this.syncBtn = this.codeBtn = null;
@@ -301,7 +301,7 @@ const Pictures = {
       const b = h('button', { class: 'pic', title: label, 'aria-label': label, 'aria-haspopup': 'menu', onclick: () => this.menu(b, r) },
         u ? h('img', { src: u, alt: '', draggable: 'false' }) : icon('image'), h('span', null, label));
       return b;
-    }) : [h('p', { class: 'pics-empty' }, 'No pictures yet. Tap Add pictures to keep some here.')]));
+    }) : [h('p', { class: 'pics-empty' }, 'No pictures yet. Tap Add pictures to keep some here.' + (this.hasBox() && !this.boxCode() ? ' To get the pictures that were sent to you, tap Enter code.' : ''))]));
   },
   menu(anchor, r) {
     const use = (fn) => () => { const f = new File([r.blob], r.name, { type: r.blob.type }); this.win.close(); fn(f); };
@@ -311,13 +311,13 @@ const Pictures = {
       { label: 'Add it to my drawing', icon: 'plus', onClick: use((f) => Importer.imageFile(f)) },
       '-',
       { label: 'Delete', icon: 'trash', danger: true, onClick: async () => {
-        if (await UI.confirm('Delete this picture?', this.key() ? 'It will be deleted on your iPad and your PC. Drawings that already use it keep it.' : 'It will be deleted from My Pictures. Drawings that already use it keep it.', 'Delete', true)) this.remove(r.id);
+        if (await UI.confirm('Delete this picture?', this.key() ? 'It will be deleted on your iPad and your PC. Drawings that already use it keep it.' : 'It will be deleted from your photo library. Drawings that already use it keep it.', 'Delete', true)) this.remove(r.id);
       } },
     ]);
   },
   setup() {
     if (this.key()) {
-      UI.modal({ title: 'Sync settings', body: h('p', null, 'This device shares My Pictures with your other devices. If you turn it off, the pictures here stay, but changes are not shared any more.'), buttons: [
+      UI.modal({ title: 'Sync settings', body: h('p', null, 'This device shares your photo library with your other devices. If you turn it off, the pictures here stay, but changes are not shared any more.'), buttons: [
         { label: 'Turn off', danger: true, onClick: () => { localStorage.removeItem(this.KEY); this.say(''); this.draw(); } },
         { label: 'Put in a new key', onClick: () => { setTimeout(() => this.askKey(), 0); } },
         { label: 'Sync now', primary: true, onClick: () => { this.sync(); } }] });

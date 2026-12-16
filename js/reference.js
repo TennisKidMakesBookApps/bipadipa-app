@@ -121,9 +121,11 @@ const Reference = {
     if (UI.floatOpenFor(anchor)) { UI.closeFloat(); return; }
     const r = this.r, box = h('div', { class: 'ref-pop' });
     const redo = () => { UI.closeFloat(); this.menu(anchor); };
+    // the app's own library first and big (Luke, 2026-12-16: he couldn't find it under its old name, My Pictures)
+    box.append(h('button', { class: 'primary', onclick: () => { UI.closeFloat(); Pictures.open(); } }, icon('folder'), 'In-app photo library'));
     if (!r) {
       box.append(h('p', null, 'Add a photo to draw from. Put it next to your paper, or see it through the paper and trace it. It is never part of your animation.'),
-        h('button', { class: 'primary', onclick: () => { UI.closeFloat(); this.choose(); } }, icon('image'), 'Choose a photo…'));
+        h('button', { class: 'btn', onclick: () => { UI.closeFloat(); this.choose(); } }, icon('image'), 'Choose from this device…'));
     } else {
       const t = h('canvas', { class: 'ref-thumb', width: 120, height: 80 }), tx = t.getContext('2d'), f = fitRect(r.image.width, r.image.height, 120, 80, 'contain');
       tx.drawImage(r.image, f.x, f.y, f.w, f.h);
@@ -143,7 +145,6 @@ const Reference = {
         h('button', { class: 'btn small', onclick: () => { UI.closeFloat(); this.choose(); } }, icon('image'), 'Other photo…'),
         h('button', { class: 'btn small', onclick: () => { UI.closeFloat(); this.remove(); UI.toast('Photo removed'); } }, icon('trash'), 'Remove')));
     }
-    box.append(h('button', { class: 'btn', onclick: () => { UI.closeFloat(); Pictures.open(); } }, icon('folder'), 'My Pictures'));
     UI.popover(anchor, box, 'ref-pop-wrap');
   },
 };
