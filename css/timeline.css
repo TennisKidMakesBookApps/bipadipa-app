@@ -332,6 +332,17 @@ html.light #timeline {
   #tl-controls .tl-frames-btn, #tl-controls .tl-onion { width: auto; }
   .tl-fps { min-height: 44px; }
 }
+/* Flip, only while something is lassoed. Beside Play without pushing it sideways. */
+.tl-transport { position: relative; }
+.sel-flip { display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 11px; border-radius: 10px; font: 600 13px var(--font); white-space: nowrap; background: var(--timeline-accent, var(--accent)); color: var(--timeline-accent-ink, #17131f); }
+.sel-flip .ic { width: 18px; height: 18px; }
+.tl-flip { position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); }
+.mb-flip { flex: none; }
+@media (pointer: coarse) { .sel-flip { height: 44px; } }
+@media (max-width: 1000px) {
+  .tl-transport:has(.sel-flip:not(.hidden)) ~ .tl-actions .tl-onion > span:not(.ic) { display: none; }
+}
+@media (max-width: 740px) { .tl-flip { position: static; transform: none; padding: 0 9px; } .tl-flip > span:not(.ic) { display: none; } }
 @media (max-width: 900px) {
   #timeline { --tl-label-width: 158px; }
 }

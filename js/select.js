@@ -206,7 +206,25 @@ const Selection = {
     this.commit();
     this.place(k.canvas, cx, cy, k);
   },
-  flip(axis) { if (!this.f) return; if (axis === 'h') this.f.sx *= -1; else this.f.sy *= -1; Stage.dirty(); },
+  /* A mirror image, pixel for pixel the same size and in the same place: mirrored around the middle of what is drawn,
+     not of the lasso's loop (a loose loop would make it jump), and across the screen even when it has been turned. */
+  flip(axis) {
+    const f = this.f;
+    if (!f) return;
+    let b = null;
+    for (const pt of f.parts) b = rectUnion(b, trimBounds(pt.canvas));
+    const ox = b ? (b.x + b.w / 2 - f.w / 2) * f.sx : 0, oy = b ? (b.y + b.h / 2 - f.h / 2) * f.sy : 0;
+    const c = Math.cos(f.rot), s = Math.sin(f.rot);
+    if (axis === 'h') { f.cx += 2 * (ox * c - oy * s); f.sx *= -1; } else { f.cy += 2 * (ox * s + oy * c); f.sy *= -1; }
+    f.rot = -f.rot || 0;
+    Stage.dirty();
+  },
+  /* The Flip button (Luke, 2026-12-16): in the middle bar (beside Play) and the Painting bar, only while something is lassoed. */
+  flipButton(cls) {
+    const b = h('button', { class: cls + ' sel-flip hidden', title: 'Flip left–right (same size, same place)', 'aria-label': 'Flip left–right', onclick: () => this.flip('h') }, icon('flip-h'), h('span', null, 'Flip'));
+    Bus.on('selection', () => b.classList.toggle('hidden', !this.f));
+    return b;
+  },
   rotate90() { if (!this.f) return; this.f.rot += Math.PI / 2; Stage.dirty(); },
   nudge(dx, dy) { if (!this.f) return; this.f.cx += dx; this.f.cy += dy; Stage.dirty(); },
   fillArea() {

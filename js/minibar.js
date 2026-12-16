@@ -34,7 +34,7 @@ const MiniBar = {
     this.layerBtn = h('button', { class: 'mb-layer', title: 'Layers', onclick: (e) => this.layers(e.currentTarget) });
     this.strip = h('div', { class: 'mb-strip' });
     this.play = h('button', { class: 'mb-play', title: 'Play', onclick: () => Player.toggle() }, icon('play'));
-    this.el = h('div', { id: 'minibar', class: 'hidden' }, this.layerBtn, this.strip, this.play);
+    this.el = h('div', { id: 'minibar', class: 'hidden' }, this.layerBtn, this.strip, Selection.flipButton('mb-flip'), this.play);
     $('#stage').append(this.el);
     UI.dragScroll(this.strip, { y: false }); // slide the frames sideways with a finger or the Pencil
     const soon = () => { clearTimeout(this.t); this.t = setTimeout(() => this.render(), 90); };

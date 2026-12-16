@@ -115,7 +115,8 @@ const Timeline = {
         button('frames', 'All frames', () => { Player.stop(); FrameViewer.open(); }, 'tl-frames-btn', 'Frames'),
         this.counter, this.lenEl),
       h('div', { class: 'tl-transport' }, this.prevBtn, this.playBtn, this.nextBtn,
-        button('plus', 'Add a frame at the end', () => { Player.stop(); Doc.addFrame(Doc.p.frames.length); }, 'tl-add-frame')),
+        button('plus', 'Add a frame at the end', () => { Player.stop(); Doc.addFrame(Doc.p.frames.length); }, 'tl-add-frame'),
+        Selection.flipButton('tl-flip')),
       h('div', { class: 'tl-actions' }, this.fpsBtn, this.onionBtn, this.soundBtn, this.moreBtn),
     );
   },
