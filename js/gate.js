@@ -5,8 +5,8 @@
    It keeps people out, but not somebody who knows coding: the app's files are public. Nothing of Luke's is in them.
    If the code changes: make a new SALT and CHECK = sha256(PBKDF2-SHA256(code, SALT, 600000, 32 bytes)). */
 const Gate = {
-  SALT: 'BqWJ440k1ZiL5UnbNo0sjQ==',
-  CHECK: '8406182c79eed1ad5f7316ed7382c5895ed1237cd534acefe3db334f0443d05b',
+  SALT: 'VR5Zl9+jLyWDjX8wXzbUOQ==',
+  CHECK: 'fae41ba0834c09afdbf8fdb35b43db4b6115227a9bfde5bb5f0e81777674e346',
   KEY: 'bipadipa-gate', BOX: 'bipadipa-box-code',
   needed() {
     if (!/^https?:$/.test(location.protocol)) return false;
@@ -26,7 +26,7 @@ const Gate = {
     try { saved = localStorage.getItem(this.BOX) || ''; } catch (_) { /* no storage */ }
     if (saved && await this.fits(saved).catch(() => false)) { this.keep(saved); return; } // typed before, in My Pictures
     return new Promise((done) => {
-      const inp = h('input', { type: 'text', class: 'inp', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'Code', placeholder: 'Code' });
+      const inp = h('input', { type: 'text', class: 'inp', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'characters', spellcheck: 'false', 'aria-label': 'Code', placeholder: 'Code' });
       const note = h('p', { role: 'status' }), btn = h('button', { class: 'primary', type: 'submit' }, 'Open');
       let wrong = 0;
       const form = h('form', { class: 'gate', onsubmit: async (e) => {

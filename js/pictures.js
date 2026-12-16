@@ -246,7 +246,7 @@ const Pictures = {
     } finally { this.boxBusy = false; }
   },
   askCode() {
-    const inp = h('input', { type: 'text', class: 'inp', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXX-XXXX-XXXX-XXXX', 'aria-label': 'Your code', autofocus: true });
+    const inp = h('input', { type: 'text', class: 'inp', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'Code', 'aria-label': 'Your code', autofocus: true });
     const note = h('p', { class: 'pics-status', role: 'status' });
     const go = async () => {
       const code = inp.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
