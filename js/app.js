@@ -238,7 +238,7 @@ const Editor = {
       }
       const layerIds = new Set(p.layers.map((l) => l.id)), jobs = [];
       for (const fm of meta.frames) {
-        const f = { id: fm.id, hold: fm.hold || 1, cells: {}, v: 1, once: { ...(fm.once || {}) } };
+        const f = { id: fm.id, hold: fm.hold || 1, cells: {}, v: 1, once: { ...(fm.once || {}) }, gone: { ...(fm.gone || {}) } };
         for (const lid in fm.cells) { const cid = fm.cells[lid], rec = cells.get(cid); if (rec && layerIds.has(lid)) jobs.push([f, lid, cid, rec]); }
         p.frames.push(f);
       }

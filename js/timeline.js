@@ -413,7 +413,7 @@ const Timeline = {
      happens. Timeline.touchPath forces that path (tests). */
   layerDrag(row, el = row.select) {
     const button = el === row.actions;
-    const ios = () => this.touchPath != null ? this.touchPath : /iPad|iPhone|iPod/.test(navigator.platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const ios = () => this.ios();
     el.addEventListener('touchmove', (ev) => { if (this.armedLayer === row && ev.cancelable) ev.preventDefault(); }, { passive: false });
     // One drag from y0. Returns { move(y, ev), end(ok) }.
     const begin = (y0, touch) => {
@@ -686,6 +686,7 @@ const Timeline = {
     view.button.classList.toggle('tw-on', Tween.isOn(row.layer, fi)); // Between: picked by touch
     // Mega Studio: a ◆ where this row has a move key
     view.button.classList.toggle('mg-key', Mega.on() && !!(Mega.keyAt(row.layer.peg, fi) || Mega.keyAt(row.layer.deform, fi)));
+    view.button.classList.toggle('gone', Doc.isGone(fi, row.layer)); // deleted: a blank place in the row
     if (row.layer.rig) { this.renderRigCell(row, fi, view); return; }
     if (row.layer.kind === 'group') { this.renderGroupCell(row, fi, view); return; }
     const hasDrawing = !!drawing?.canvas;
@@ -794,7 +795,8 @@ const Timeline = {
     const ghost = h('div', { class: 'tl-stretch-ghost' }, h('b'));
     row.element.append(ghost);
     this.stretching = true;
-    let last = run.end, x = e.clientX, raf = 0;
+    let last = run.end, x = e.clientX, raf = 0, moved = e.pointerType === 'mouse';
+    const at = performance.now(), slop = e.pointerType === 'pen' ? UI.PEN_SLOP : 8;
     const update = () => {
       const u = (x - this.layersEl.getBoundingClientRect().left - this.labelWidth()) / this.slot;
       last = Math.max(run.start, Math.min(run.start + 2000, frameAt(Math.max(0, u))));
@@ -809,10 +811,10 @@ const Timeline = {
       const r = this.scroll.getBoundingClientRect(), edge = 48;
       const left = r.left + this.labelWidth();
       const speed = x > r.right - edge ? (x - (r.right - edge)) / 2 : x < left + edge ? -(left + edge - x) / 2 : 0;
-      if (speed) { this.scroll.scrollLeft += speed; this.scrollLeftSeen = this.scroll.scrollLeft; update(); }
+      if (speed && moved) { this.scroll.scrollLeft += speed; this.scrollLeftSeen = this.scroll.scrollLeft; update(); }
       raf = requestAnimationFrame(tick);
     };
-    const move = ev => { if (ev.pointerId === e.pointerId) { x = ev.clientX; update(); } };
+    const move = ev => { if (ev.pointerId === e.pointerId && (moved = moved || Math.abs(ev.clientX - e.clientX) >= slop)) { x = ev.clientX; update(); } };
     const end = ev => {
       if (ev.pointerId !== e.pointerId) return;
       cancelAnimationFrame(raf);
@@ -827,7 +829,14 @@ const Timeline = {
         const added = Doc.p.frames.length - before;
         UI.toast(last > run.start ? `${layer.name}: the drawing from frame ${run.start + 1} now shows on frames ${run.start + 1}–${last + 1}${added > 0 ? ` (${added} new frame${added > 1 ? 's' : ''} added)` : ''}. Undo puts it back.`
           : `${layer.name}: the drawing now shows on frame ${run.start + 1} only.`, 5000);
-      } else this.rebuild();
+      } else {
+        this.rebuild();
+        // held on the grip without moving it: the frame's menu, like anywhere else on the frame
+        if (!moved && performance.now() - at >= 400) setTimeout(() => {
+          const b = Doc.p && this.curRow()?.cells.get(fi)?.button;
+          if (b && b.isConnected) this.frameMenu(b, fi, Doc.li);
+        }, 60);
+      }
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', end);
@@ -852,6 +861,8 @@ const Timeline = {
      Finger or Apple Pencil: a slide scrolls the timeline (UI.dragScroll on #tl-scroll), never picks or moves the frame;
      touch and hold lifts the frame: drag it to move it, or let go for its menu.
      Mouse: drag sideways to move the frame, up or down to scroll the layers; right-click for the menu. */
+  /* On the iPad fingers and the Pencil are followed with Safari's touch events (it cancels their pointer events). */
+  ios() { return this.touchPath != null ? this.touchPath : /iPad|iPhone|iPod/.test(navigator.platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); },
   cellEvents(cell, i, li) {
     let start = null, dropEl = null, dropAt = i, longPress, suppressClick = false, heldAt = -Infinity;
     const cleanup = () => {
@@ -866,32 +877,54 @@ const Timeline = {
       dropEl = null;
       cell.classList.remove('drag', 'lifted');
     };
-    cell.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || !e.isPrimary) return;
+    const press = e => {
+      if (e.pointerType === 'pen') UI.penAt = performance.now();
+      else if (e.pointerType === 'touch' && performance.now() - UI.penAt < 700) { suppressClick = true; return; } // the resting hand
       cleanup();
       suppressClick = false;
-      start = { x: e.clientX, y: e.clientY, id: e.pointerId, top: this.scroll.scrollTop, mode: null, mouse: e.pointerType === 'mouse', lifted: false };
+      start = { x: e.clientX, y: e.clientY, id: e.pointerId, top: this.scroll.scrollTop, mode: null, mouse: e.pointerType === 'mouse', slop: e.pointerType === 'pen' ? UI.PEN_SLOP : 8, lifted: false, at: performance.now(), pen: e.pointerType === 'pen' };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', release);
       window.addEventListener('pointercancel', cancel);
       window.addEventListener('blur', cancel);
       if (!start.mouse) {
         longPress = setTimeout(() => {
-          if (!start) return;
+          if (!start || this.slider.sliding()) return;
           start.lifted = true; this.claimed = true; suppressClick = true; heldAt = performance.now();
           cell.classList.add('lifted');
           try { navigator.vibrate && navigator.vibrate(8); } catch (_) {}
         }, 400);
       }
+    };
+    cell.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !e.isPrimary || (e.pointerType !== 'mouse' && this.ios())) return;
+      press(e);
     });
+    cell.addEventListener('touchstart', ev => {
+      if (!this.ios() || start || ev.target.closest('.tl-stretch')) return; // the grip has its own hold
+      const t = ev.changedTouches[0], id = t.identifier;
+      const like = (x, e, type) => ({ type, clientX: x.clientX, clientY: x.clientY, pointerId: 'touch' + id, pointerType: x.touchType === 'stylus' ? 'pen' : 'touch', cancelable: e.cancelable, preventDefault: () => e.preventDefault() });
+      const mine = e => [...e.changedTouches].find(x => x.identifier === id);
+      const tm = e => { const x = mine(e); if (!x) return; if (start && start.lifted && e.cancelable) e.preventDefault(); move(like(x, e, 'pointermove')); };
+      const te = e => {
+        const x = mine(e);
+        if (!x) return;
+        cell.removeEventListener('touchmove', tm); cell.removeEventListener('touchend', te); cell.removeEventListener('touchcancel', te);
+        if (start && start.lifted && e.cancelable) e.preventDefault(); // no click after a hold
+        if (e.type === 'touchend') release(like(x, e, 'pointerup')); else cancel(like(x, e, 'pointercancel'));
+      };
+      cell.addEventListener('touchmove', tm, { passive: false }); cell.addEventListener('touchend', te); cell.addEventListener('touchcancel', te);
+      press(like(t, ev, 'pointerdown'));
+    }, { passive: true });
     const move = e => {
       if (!start || e.pointerId !== start.id) return;
       const far = Math.hypot(e.clientX - start.x, e.clientY - start.y);
       if (!start.mouse && !start.lifted) { // a slide: the timeline scrolls (UI.dragScroll)
-        if (far >= 8) { clearTimeout(longPress); suppressClick = true; }
+        if (far >= start.slop) { clearTimeout(longPress); suppressClick = true; }
         return;
       }
-      if (far < (start.lifted ? 4 : 8) && !dropEl && !start.mode) return;
+      // held: it takes a real move to drag the frame, a trembling Pencil tip still gets the menu
+      if (far < (start.lifted ? 16 : 8) && !dropEl && !start.mode) return;
       clearTimeout(longPress);
       suppressClick = true; // a drag never picks the frame or layer it started on
       if (!start.mode) start.mode = start.mouse && Math.abs(e.clientY - start.y) > Math.abs(e.clientX - start.x) ? 'scroll' : 'frame';
@@ -918,12 +951,14 @@ const Timeline = {
     };
     const release = e => {
       if (!start || e.pointerId !== start.id) return;
+      if (start.pen) UI.penAt = performance.now();
+      else if (!start.mouse && UI.penAt > start.at) { suppressClick = true; cleanup(); return; } // the hand under the Pencil
       if (start.mode === 'scroll') { suppressClick = true; if (performance.now() - start.t < 80) this.slideLayers(start.v || 0); }
-      if (dropEl) {
+      if (dropEl && !(start.lifted && (dropAt === i || dropAt === i + 1))) {
         suppressClick = true;
         Doc.go(i, li);
         Doc.moveFrames([i], dropAt);
-      } else if (start.lifted) { // held without moving: the frame's menu
+      } else if (start.lifted) { // held without moving it anywhere: the frame's menu
         cleanup();
         this.frameMenu(cell, i, li);
         return;
@@ -933,7 +968,9 @@ const Timeline = {
     const cancel = e => {
       if (e.type !== 'blur' && (!start || e.pointerId !== start.id)) return;
       suppressClick = true;
+      const menu = e.type === 'pointercancel' && start && start.lifted && !dropEl; // the iPad took the touch away after the hold
       cleanup();
+      if (menu) this.frameMenu(cell, i, li);
     };
     cell.addEventListener('click', () => {
       if (suppressClick) { suppressClick = false; return; }
@@ -970,7 +1007,7 @@ const Timeline = {
       part ? { label: 'Just this frame', icon: 'clock', checked: once, disabled: !drawn, onClick: () => Doc.setOnce(i, l, !once) } : null,
       { label: 'Copy forward', icon: 'chevron-right', disabled: !drawn, onClick: () => Doc.copyDrawingTo(i, l, 1) },
       { label: 'Copy back', icon: 'chevron-left', disabled: !drawn, onClick: () => Doc.copyDrawingTo(i, l, -1) },
-      { label: 'Delete', icon: 'trash', danger: true, disabled: !drawn, onClick: () => Doc.deleteDrawing(i, l) },
+      { label: 'Delete', icon: 'trash', danger: true, disabled: Doc.isGone(i, l), onClick: () => Doc.deleteDrawing(i, l, true) },
       { label: 'Copy', icon: 'copy', disabled: !drawn, onClick: () => Doc.copyDrawing(i, l) },
     ]);
   },
@@ -980,7 +1017,7 @@ const Timeline = {
     const p = Doc.p, f = p.frames[i], n = p.frames.length, layer = p.layers[li], run = Doc.runOf(i, layer);
     const shared = run.start !== run.end, rig = layer.rig, isKey = rig && !!rig.keys[f.id];
     // Copy layer / Delete layer (Luke, 2026-12-17): only this layer's drawing on this frame (a closed group: all its layers')
-    const drawn = !rig && (layer.kind !== 'group' || Doc.plainGroup(layer)) && Doc.inkOn(i, layer);
+    const one = !rig && (layer.kind !== 'group' || Doc.plainGroup(layer)), drawn = one && Doc.inkOn(i, layer);
     UI.menu(anchor, [
       rig ? { label: isKey ? 'Remove key pose' : 'Make this a key pose', icon: isKey ? 'trash' : 'figure', onClick: () => { Doc.go(i, li); Rig.edit(isKey ? 'Remove key pose' : 'Key pose', (r) => { if (isKey) delete r.keys[f.id]; else Rig.editKey(r); }); } }
         : { label: 'Make this drawing last…', icon: 'clock', hint: (run.end - run.start + 1) + (shared ? ' frames' : ' frame'), onClick: () => this.stretchPrompt(i, layer) },
@@ -995,7 +1032,7 @@ const Timeline = {
       { label: 'Move left', icon: 'prev', disabled: i === 0, onClick: () => Doc.moveFrames([i], i - 1) },
       { label: 'Move right', icon: 'next', disabled: i === n - 1, onClick: () => Doc.moveFrames([i], i + 2) },
       '-',
-      { label: 'Delete layer', icon: 'trash', hint: 'this frame', danger: true, disabled: !drawn, onClick: () => Doc.deleteDrawing(i, layer) },
+      { label: 'Delete layer', icon: 'trash', hint: 'this frame', danger: true, disabled: !one || Doc.isGone(i, layer), onClick: () => Doc.deleteDrawing(i, layer, true) },
       { label: 'Delete frame', icon: 'trash', hint: 'all layers', danger: true, onClick: () => Doc.deleteFrames([i]) },
     ]);
   },

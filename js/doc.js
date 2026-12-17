@@ -91,6 +91,9 @@ const Doc = {
       f.v++;
     });
   },
+  /* A layer's frame box that was deleted (Luke, 2026-12-17): its place in the row stays blank, everything else stays where
+     it is. Drawing there brings the box back (frame.gone = { layerId: true }, only counts while there is no drawing). */
+  isGone(i, l) { const f = this.p.frames[i], ls = this.layersOf(l); return !!(f && f.gone && ls.length && ls.every((x) => f.gone[x.id] && !f.cells[x.id])); },
   shownCell(frame, l) {
     const c = frame.cells[l.id];
     if (c && c.canvas) return c;
@@ -346,6 +349,7 @@ const Doc = {
     const n = this.newFrame();
     n.hold = f.hold;
     if (f.once) n.once = { ...f.once };
+    if (f.gone) n.gone = { ...f.gone };
     for (const k in f.cells) { const c = this.cloneCell(f.cells[k]); if (c) n.cells[k] = c; }
     return n;
   },
@@ -389,7 +393,7 @@ const Doc = {
     return {
       size: [p.width, p.height], mode: p.mode || null,
       layers: p.layers.slice(), props: p.layers.map((l) => ({ ...l, rig: l.rig ? Rig.clone(l.rig) : undefined })),
-      frames: p.frames.map((f) => [f, { ...f.cells }, f.hold, { ...(f.once || {}) }]),
+      frames: p.frames.map((f) => [f, { ...f.cells }, f.hold, { ...(f.once || {}) }, { ...(f.gone || {}) }]),
       audio: JSON.stringify(p.audio.tracks), fi: this.fi, li: this.li,
       mega: p.settings.mega || null, // Mega Studio: camera, palette, controllers (replaced, never changed in place)
     };
@@ -402,7 +406,7 @@ const Doc = {
     s.layers.forEach((l, i) => {
       for (const k of Object.keys(l)) if (!(k in s.props[i])) delete l[k];
       Object.assign(l, s.props[i], { rig: s.props[i].rig ? Rig.clone(s.props[i].rig) : undefined });
-    });    p.frames = s.frames.map(([f, cells, hold, once]) => { f.cells = { ...cells }; f.hold = hold; f.once = { ...once }; f.v++; return f; });
+    });    p.frames = s.frames.map(([f, cells, hold, once, gone]) => { f.cells = { ...cells }; f.hold = hold; f.once = { ...once }; f.gone = { ...gone }; f.v++; return f; });
     p.audio.tracks = JSON.parse(s.audio);
     if (s.mega) p.settings.mega = s.mega; else delete p.settings.mega;
     this.fi = clamp(s.fi, 0, p.frames.length - 1);
@@ -698,11 +702,16 @@ const Doc = {
       this.fi = j; this.li = p.layers.indexOf(layer);
     });
   },
-  /* Double-tap a frame → Delete: just this layer's drawing on this frame. */
-  deleteDrawing(i, layer) {
+  /* Double-tap a frame → Delete, or hold it → Delete layer: just this layer's drawing on this frame. box: its box in the
+     row goes too, also when nothing was drawn there. */
+  deleteDrawing(i, layer, box = false) {
     const f = this.p.frames[i], ls = this.layersOf(layer);
-    if (!ls.some((l) => f.cells[l.id])) return;
-    this.change('Delete drawing', () => { for (const l of ls) delete f.cells[l.id]; f.v++; });
+    if (box ? this.isGone(i, layer) : !ls.some((l) => f.cells[l.id])) return;
+    this.change('Delete drawing', () => {
+      for (const l of ls) delete f.cells[l.id];
+      if (box) f.gone = { ...(f.gone || {}), ...Object.fromEntries(ls.map((l) => [l.id, true])) };
+      f.v++;
+    });
   },
 
   /* layers */

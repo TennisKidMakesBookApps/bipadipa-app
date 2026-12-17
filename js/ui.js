@@ -37,6 +37,8 @@ const UI = {
      quick flick, and never taps the frame or button it started on. The area needs touch-action: none (the slide is ours).
      skip(target): a touch that starts there is left alone. claimed(): something else has taken this touch (a held frame
      or layer being moved), so it doesn't scroll. */
+  PEN_SLOP: 14,
+  penAt: -1e9, // when the Pencil last touched the timeline: a touch around then is the resting hand
   dragScroll(el, { x = true, y = true, skip = null, claimed = null } = {}) {
     let s = null, raf = 0, slidAt = -1e9;
     const stopGlide = () => { cancelAnimationFrame(raf); raf = 0; };
@@ -64,10 +66,11 @@ const UI = {
       if (!s || e.pointerId !== s.id) return;
       const dx = e.clientX - s.x, dy = e.clientY - s.y;
       if (!s.axis) {
-        if (Math.hypot(dx, dy) < 8) return;
+        if (Math.hypot(dx, dy) < (e.pointerType === 'pen' ? this.PEN_SLOP : 8)) return; // a Pencil tip trembles while it is held
         if (claimed && claimed()) { s = null; return; }
         s.axis = x && y ? (Math.abs(dx) > Math.abs(dy) ? 'x' : 'y') : x ? 'x' : 'y';
         el.classList.add('sliding');
+        if (e.pointerType === 'pen') { s.x = s.lx = e.clientX; s.y = s.ly = e.clientY; return; } // start from here: no jump
       }
       const now = performance.now(), dt = Math.max(6, now - s.at), cap = (v) => clamp(v, -5, 5); // px per ms
       if (s.axis === 'x') { el.scrollLeft = s.l - dx; s.vx = cap(0.75 * ((s.lx - e.clientX) / dt) + 0.25 * s.vx); }
@@ -178,7 +181,7 @@ const UI = {
     const observer = new ResizeObserver(place);
     observer.observe(m);
     window.addEventListener('resize', place);
-    const off = (e) => { if (!m.contains(e.target) && !(anchor instanceof Element && anchor.contains(e.target))) this.closeFloat(); };
+    const off = (e) => { if (e.pointerType === 'touch' && performance.now() - this.penAt < 700) return; if (!m.contains(e.target) && !(anchor instanceof Element && anchor.contains(e.target))) this.closeFloat(); };
     const menu = m.getAttribute('role') === 'menu';
     const key = (e) => {
       if (e.key === 'Escape') {

@@ -198,6 +198,8 @@ const Saver = {
       }
       const once = frame.once && Object.keys(frame.once).filter((id) => frame.once[id] && refs[id]);
       metaFrames.push(once && once.length ? { id: frame.id, hold: frame.hold, cells: refs, once: Object.fromEntries(once.map((id) => [id, true])) } : { id: frame.id, hold: frame.hold, cells: refs });
+      const gone = Object.keys(frame.gone || {}).filter((id) => frame.gone[id] && !refs[id] && p.layers.some((l) => l.id === id)); // deleted frame boxes
+      if (gone.length) metaFrames[metaFrames.length - 1].gone = Object.fromEntries(gone.map((id) => [id, true]));
     }
     const audioRecs = [];
     for (const id in p.audio.assets) {

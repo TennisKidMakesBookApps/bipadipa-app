@@ -246,6 +246,10 @@ html.light #timeline {
   box-shadow: inset 0 0 0 1px var(--timeline-accent);
 }
 .tl-layer-cell.active .tl-empty-mark { border-color: var(--timeline-accent); }
+/* Deleted on this layer (Doc.isGone): a blank place, still there to tap and draw on. */
+.tl-layer-cell.gone { background: none; border-color: transparent; }
+.tl-layer-cell.gone > *, .tl-layer-cell.gone::after { visibility: hidden; }
+.tl-layer-cell.gone.active { border: 1px dashed var(--ink-3); box-shadow: none; }
 /* Character layers: key poses are diamonds. */
 .tl-key {
   flex: none;
