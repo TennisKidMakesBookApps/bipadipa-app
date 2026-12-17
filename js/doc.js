@@ -531,7 +531,7 @@ const Doc = {
   /* ---------- copy and paste (2026-12-07, Luke's request) ----------
      One clipboard, `Doc.clip`: whole frames (the Copy button at the top, the frame menu, the frame viewer), or one
      layer's drawing (double-tap a frame → Copy): { kind: 'frames', frames: [{ hold, cells: { layerId: Cell }, keys }] }
-     or { kind: 'drawing', layerId, cell }. Key poses of rigged characters come along with whole frames. */
+     or { kind: 'drawing', layerId, cell }, or what was lassoed: { kind: 'selection', sel } (Selection.copy). Key poses of rigged characters come along with whole frames. */
   /* Anything drawn on this cell? Remembered until it changes: looking means reading every pixel back, far too slow on
      an iPad to do for each frame that plays. */
   hasInk(cell) {
@@ -598,6 +598,7 @@ const Doc = {
   pasteFrames(at = this.fi + 1) {
     const clip = this.clip;
     if (!clip) return;
+    if (clip.kind === 'selection') { this.addFrame(at); Selection.paste(clip.sel); Selection.commit(); return; }
     if (clip.kind === 'group') {
       const g = this.clipGroup();
       if (!g) { UI.toast('The group that was copied is gone'); return; }
@@ -618,28 +619,69 @@ const Doc = {
       if (l) this.li = p.layers.indexOf(l);
     });
   },
-  /* The Paste button: onto the frame you are on when it is empty (for a drawing: when this layer is empty there),
-     otherwise as a new frame right after it (Luke's rule). */
-  paste() {
+  /* Put a copied drawing on layer l of frame f, on top of what is drawn there (nothing is lost). Inside change().
+     A character's part shows one drawing at a time, so there it takes the old one's place. */
+  layOn(f, l, cell) {
+    const c = this.cloneCell(cell), under = c && this.hasInk(f.cells[l.id]) && !this.riggedGroupOf(l) ? this.cloneCell(f.cells[l.id]) : null;
+    if (!c) return;
+    if (!under) { f.cells[l.id] = c; return; }
+    const r = rectUnion({ x: under.x, y: under.y, w: under.canvas.width, h: under.canvas.height }, { x: c.x, y: c.y, w: c.canvas.width, h: c.canvas.height });
+    const cv = createCanvas(r.w, r.h), x = cv.getContext('2d');
+    x.drawImage(under.canvas, under.x - r.x, under.y - r.y);
+    x.drawImage(c.canvas, c.x - r.x, c.y - r.y);
+    f.cells[l.id] = new Cell(cv, r.x, r.y);
+  },
+  /* The very same drawing is there already (pasting it again would only thicken its soft edges). */
+  sameCell(a, b) {
+    a = this.cloneCell(a); b = this.cloneCell(b);
+    if (!a || !b || a.x !== b.x || a.y !== b.y || a.canvas.width !== b.canvas.width || a.canvas.height !== b.canvas.height) return false;
+    const px = (c) => c.canvas.getContext('2d').getImageData(0, 0, c.canvas.width, c.canvas.height);
+    return sameImageData(px(a), px(b));
+  },
+  /* The two Paste buttons (Luke, 2026-12-17): Paste = onto the frame you are on; Paste next = onto the frame after it
+     (made if there is none). Always on top of what is drawn there, never a surprise new frame. Several copied frames
+     still go in as new frames. What was lassoed comes in as a selection you can move (Selection.paste). */
+  paste(next = false) {
     const clip = this.clip, p = this.p;
-    if (!clip) { UI.toast('Copy a frame first (Copy, or double-tap a frame)'); return; }
-    const f = p.frames[this.fi];
+    if (!clip) { UI.toast('Copy something first'); return; }
+    if (Selection.floating) Selection.commit();
+    if (clip.kind === 'selection') {
+      if (!Tools.canDraw()) return;
+      if (next) { if (this.fi + 1 < p.frames.length) this.go(this.fi + 1); else this.addFrame(this.fi + 1); }
+      Selection.paste(clip.sel);
+      return;
+    }
+    if (clip.kind === 'frames' && clip.frames.length > 1) { this.pasteFrames(this.fi + 1); return; }
+    const at = this.fi + (next ? 1 : 0), to = p.frames[at];
+    let put = [], pick = null, keys = null; // [layer, copied drawing]
     if (clip.kind === 'group') {
-      const g = this.clipGroup();
-      if (!g) { UI.toast('The group that was copied is gone'); return; }
-      if (this.inkOn(this.fi, g)) { this.pasteFrames(this.fi + 1); return; }
-      this.change('Paste', () => { this.putGroup(f, g, clip); this.li = p.layers.indexOf(g); });
+      pick = this.clipGroup();
+      if (!pick) { UI.toast('The group that was copied is gone'); return; }
+      put = this.partsOf(pick).map((l) => [l, clip.cells[l.id]]);
+    } else if (clip.kind === 'drawing') {
+      pick = this.pasteLayer();
+      if (!pick) { UI.toast('Pick a drawing layer to paste on'); return; }
+      put = [[pick, clip.cell]];
+    } else {
+      put = p.layers.map((l) => [l, clip.frames[0].cells[l.id]]);
+      keys = clip.frames[0].keys;
+    }
+    put = put.filter(([l, c]) => c && !(to && this.sameCell(to.cells[l.id], c)));
+    const posed = keys && p.layers.filter((l) => keys[l.id] && l.rig && JSON.stringify(to && l.rig.keys[to.id]) !== JSON.stringify(keys[l.id]));
+    if (!put.length && !(posed && posed.length)) {
+      if (next && to) this.go(at);
+      UI.toast(next ? 'The next frame has that already' : 'That is on this frame already. Pick another frame first.');
       return;
     }
-    if (clip.kind === 'drawing') {
-      const l = this.pasteLayer();
-      if (!l) { UI.toast('Pick a drawing layer to paste on'); return; }
-      if (this.hasInk(f.cells[l.id])) { this.pasteFrames(this.fi + 1); return; }
-      this.change('Paste', () => { f.cells[l.id] = this.cloneCell(clip.cell); f.v++; this.li = p.layers.indexOf(l); });
-      return;
-    }
-    if (clip.frames.length === 1 && this.frameEmpty(this.fi)) this.change('Paste', () => this.putFrame(f, clip.frames[0]));
-    else this.pasteFrames(this.fi + 1);
+    this.change('Paste', () => {
+      let f = to;
+      if (!f) { f = this.newFrame(); if (clip.kind === 'frames') f.hold = clip.frames[0].hold; p.frames.push(f); }
+      for (const [l, c] of put) this.layOn(f, l, c);
+      for (const l of posed || []) l.rig.keys[f.id] = JSON.parse(JSON.stringify(keys[l.id]));
+      f.v++;
+      this.fi = at;
+      if (pick) this.li = p.layers.indexOf(pick);
+    });
   },
   /* Double-tap a frame → Copy forwards / Copy back: this layer's drawing onto the next / previous frame (made if
      there is none), and you go there. */

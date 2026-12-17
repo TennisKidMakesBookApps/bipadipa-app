@@ -129,6 +129,10 @@ const Icons = (() => {
       '<rect x="8" y="2" width="8" height="4" rx="1"/>' +
       '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>' +
       '<path d="M9 12h6"/><path d="M9 16h4"/>',
+    'paste-next':
+      '<rect x="6" y="2" width="8" height="4" rx="1"/>' +
+      '<path d="M14 4h2a2 2 0 0 1 2 2v3"/><path d="M9 22H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>' +
+      '<path d="M10 16h12"/><path d="m17 11 5 5-5 5"/>',
     duplicate:
       '<rect x="8" y="8" width="13" height="13" rx="2"/>' +
       '<path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/>' +

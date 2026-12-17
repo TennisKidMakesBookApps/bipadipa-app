@@ -96,23 +96,28 @@ const Editor = {
     // top bar
     $('#btn-home').onclick = () => (Characters.making() ? Characters.done() : this.close()); // a character goes back to its animation
     $('#proj-name').onclick = async () => { const n = await UI.prompt('Rename animation', Doc.p.name); if (n) { Doc.p.name = n; $('#proj-name').textContent = n; Doc.markDirty(); } };
-    // Copy and Paste in the top bar, a bit right of the middle (Luke, 2026-12-07): Copy takes the whole frame (all
-    // layers); Paste puts what was copied (a frame, or a drawing copied by double-tapping a frame) on this frame if it
-    // is empty, otherwise as a new frame right after it (Doc.paste). Always shown; greyed when they can't do anything.
+    // Copy, Paste and Paste next in the top bar (Luke, 2026-12-07 and 12-17): Copy takes only what is lassoed, or else the
+    // whole frame (all layers); Paste puts it on this frame, Paste next on the one after it (Doc.paste). Always shown;
+    // greyed when they can't do anything.
     const clipBtn = (label, glyph, fn) => h('button', { class: 'chip', title: label, onclick: () => { Player.stop(); fn(); } }, icon(glyph), h('span', { class: 'lb-t' }, label));
     this.pasteBtn = clipBtn('Paste', 'paste', () => Doc.paste());
-    this.copyBtn = clipBtn('Copy', 'copy', () => Doc.copyFrames([Doc.fi]));
-    const clipPair = h('div', { class: 'clip-pair', id: 'clip-pair' }, this.copyBtn, this.pasteBtn);
+    this.pasteNextBtn = clipBtn('Paste next', 'paste-next', () => Doc.paste(true));
+    this.copyBtn = clipBtn('Copy', 'copy', () => (Selection.floating ? Selection.copy() : Doc.copyFrames([Doc.fi])));
+    const clipPair = h('div', { class: 'clip-pair', id: 'clip-pair' }, this.copyBtn, this.pasteBtn, this.pasteNextBtn);
     $('.history-pair').before(clipPair);
-    const syncPaste = () => { this.pasteBtn.disabled = !Doc.clip; this.pasteBtn.title = !Doc.clip ? 'Paste (copy a frame first)' : Doc.clip.kind === 'drawing' || Doc.clip.kind === 'group' ? 'Paste the copied drawing' : 'Paste the copied frame'; };
+    const syncPaste = () => {
+      this.pasteBtn.disabled = this.pasteNextBtn.disabled = !Doc.clip;
+      this.pasteBtn.title = Doc.clip ? 'Paste on this frame' : 'Paste (copy something first)';
+      this.pasteNextBtn.title = Doc.clip ? 'Paste on the next frame' : 'Paste on the next frame (copy something first)';
+    };
     Bus.on('clipboard', syncPaste); syncPaste();
     let copyRaf = 0; // nothing drawn on this frame: nothing to copy
     const syncCopy = () => { if (copyRaf) return; copyRaf = requestAnimationFrame(() => {
       copyRaf = 0;
-      const empty = !Doc.p || !Doc.p.frames[Doc.fi] || Doc.frameEmpty(Doc.fi);
-      this.copyBtn.disabled = empty; this.copyBtn.title = empty ? 'Copy (nothing is drawn on this frame)' : 'Copy this frame';
+      const sel = !!Selection.floating, empty = !sel && (!Doc.p || !Doc.p.frames[Doc.fi] || Doc.frameEmpty(Doc.fi));
+      this.copyBtn.disabled = empty; this.copyBtn.title = empty ? 'Copy (nothing is drawn on this frame)' : sel ? 'Copy what is lassoed' : 'Copy this frame';
     }); };
-    for (const ev of ['frame', 'content', 'history', 'structure', 'project', 'layer']) Bus.on(ev, syncCopy);
+    for (const ev of ['frame', 'content', 'history', 'structure', 'project', 'layer', 'selection']) Bus.on(ev, syncCopy);
     syncCopy();
     $('#btn-undo').onclick = () => History.undo();
     $('#btn-redo').onclick = () => History.redo();

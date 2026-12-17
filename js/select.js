@@ -175,16 +175,17 @@ const Selection = {
   copy() {
     const f = this.f;
     if (!f) { UI.toast('Select something first'); return; }
+    if (!f.parts.some((pt) => trimBounds(pt.canvas))) { UI.toast('Nothing is drawn inside the lasso'); return; }
     this.clip = { canvas: this.flat(f), mask: f.mask && copyCanvas(f.mask), cx: f.cx, cy: f.cy, sx: f.sx, sy: f.sy, rot: f.rot,
       parts: this.multi(f) ? f.parts.map((pt) => ({ layerId: pt.layer.id, canvas: copyCanvas(pt.canvas) })) : null };
     this.clipStale = false;
-    UI.toast('Copied');
+    Doc.clip = { kind: 'selection', sel: this.clip }; // the Paste buttons at the top paste it too
+    UI.toast('Copied what you lassoed');
     Bus.emit('clipboard');
   },
   cut() { if (!this.f) return; this.copy(); this.remove('Cut'); },
   remove(label = 'Delete selection') { if (!this.f) return; this.f.deleted = true; this.f.label = label; this.commit(); },
-  paste() {
-    const c = this.clip;
+  paste(c = this.clip) {
     if (!c) { UI.toast('Nothing copied yet'); return; }
     if (Tools.id !== 'select') Tools.set('select');
     this.place(copyCanvas(c.canvas), c.cx, c.cy, { ...c, mask: c.mask && copyCanvas(c.mask), label: 'Paste', parts: this.partsHere(c.parts) });
