@@ -979,22 +979,24 @@ const Timeline = {
     Doc.go(i, li);
     const p = Doc.p, f = p.frames[i], n = p.frames.length, layer = p.layers[li], run = Doc.runOf(i, layer);
     const shared = run.start !== run.end, rig = layer.rig, isKey = rig && !!rig.keys[f.id];
+    // Copy layer / Delete layer (Luke, 2026-12-17): only this layer's drawing on this frame (a closed group: all its layers')
+    const drawn = !rig && (layer.kind !== 'group' || Doc.plainGroup(layer)) && Doc.inkOn(i, layer);
     UI.menu(anchor, [
       rig ? { label: isKey ? 'Remove key pose' : 'Make this a key pose', icon: isKey ? 'trash' : 'figure', onClick: () => { Doc.go(i, li); Rig.edit(isKey ? 'Remove key pose' : 'Key pose', (r) => { if (isKey) delete r.keys[f.id]; else Rig.editKey(r); }); } }
         : { label: 'Make this drawing last…', icon: 'clock', hint: (run.end - run.start + 1) + (shared ? ' frames' : ' frame'), onClick: () => this.stretchPrompt(i, layer) },
       !rig && shared ? { label: 'Give this frame its own copy', icon: 'duplicate', onClick: () => Doc.detachCell(i, layer) } : null,
       '-',
-      { label: 'New frame before', icon: 'chevron-left', onClick: () => Doc.addFrame(i) },
       { label: 'New frame after', icon: 'chevron-right', hint: 'N', onClick: () => Doc.addFrame(i + 1) },
       { label: 'Duplicate', icon: 'duplicate', hint: 'Ctrl+D', onClick: () => Doc.duplicateFrame(i) },
       '-',
-      { label: 'Copy frame', icon: 'copy', onClick: () => Doc.copyFrames([i]) },
+      { label: 'Copy layer', icon: 'copy', hint: 'this frame', disabled: !drawn, onClick: () => Doc.copyDrawing(i, layer) },
+      { label: 'Copy frame', icon: 'copy', hint: 'all layers', onClick: () => Doc.copyFrames([i]) },
       '-',
       { label: 'Move left', icon: 'prev', disabled: i === 0, onClick: () => Doc.moveFrames([i], i - 1) },
       { label: 'Move right', icon: 'next', disabled: i === n - 1, onClick: () => Doc.moveFrames([i], i + 2) },
       '-',
-      { label: 'Clear frame', icon: 'refresh', onClick: () => Doc.clearFrame(i) },
-      { label: 'Delete frame', icon: 'trash', danger: true, onClick: () => Doc.deleteFrames([i]) },
+      { label: 'Delete layer', icon: 'trash', hint: 'this frame', danger: true, disabled: !drawn, onClick: () => Doc.deleteDrawing(i, layer) },
+      { label: 'Delete frame', icon: 'trash', hint: 'all layers', danger: true, onClick: () => Doc.deleteFrames([i]) },
     ]);
   },
 
