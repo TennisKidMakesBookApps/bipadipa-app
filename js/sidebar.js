@@ -11,8 +11,8 @@ const SideBar = {
     this.el = $('#sidebar');
     this.rack = h('div', { class: 'qs-rack' });
     this.tip = h('button', { class: 'qs-tip', title: 'Brush tip', onclick: (e) => this.tipMenu(e.currentTarget) }, icon('brush'), h('span'));
-    this.size = this.slider('Size', 'size', 1, 250, (v) => Math.round(v) + '', 2);
-    this.opacity = this.slider('Opacity', 'opacity', 0.01, 1, (v) => Math.round(v * 100) + '%', 1);
+    this.size = this.slider('Size', 'size', 1, 250, (v) => Math.round(v) + '', 1);
+    this.opacity = this.slider('Opacity', 'opacity', 0.01, 1, (v) => Math.round(v * 100) + '%', 0);
     this.swatch = swatch;
     swatch.classList.add('qs-swatch');
     this.toolsSep = h('div', { class: 'qs-sep' });
@@ -27,12 +27,14 @@ const SideBar = {
     Bus.on('tool', () => this.render());
     this.render();
   },
-  /* A tall slider: drag up for more. curve > 1 gives small values more room (sizes 1 to 20 matter most). */
-  slider(label, key, min, max, fmt, curve) {
+  /* A tall slider: drag up for more, evenly from end to end (Luke, 2026-12-17: "grow linearly so it is smooth everywhere").
+     perPx > 0: the track is far too short for that many values (45 px for 250 sizes), so a drag counts how far the finger
+     moves (perPx for each px, it may go past the track) from the value it had; a tap on the track still goes there. */
+  slider(label, key, min, max, fmt, perPx) {
     const value = h('b'), fill = h('i'), knob = h('span', { class: 'qs-knob' });
     const track = h('div', { class: 'qs-track' }, fill, knob);
     const el = h('div', { class: 'qs-slider', title: label, role: 'slider', 'aria-label': label, tabindex: '0' }, value, track, h('small', null, label));
-    const toT = (v) => Math.pow((v - min) / (max - min), 1 / curve), fromT = (t) => min + (max - min) * Math.pow(clamp(t, 0, 1), curve);
+    const toT = (v) => (v - min) / (max - min), fromT = (t) => min + (max - min) * clamp(t, 0, 1), nudge = perPx || (max - min) * 0.03;
     const show = (v) => {
       const t = toT(v);
       value.textContent = fmt(v);
@@ -56,19 +58,29 @@ const SideBar = {
       e.preventDefault();
       try { el.setPointerCapture(e.pointerId); } catch (_) {}
       el.classList.add('on');
-      set(at(e));
-      const move = (ev) => { if (ev.pointerId === e.pointerId) set(at(ev)); };
+      const s0 = Prefs.tool(this.owner()), k = knob.getBoundingClientRect();
+      let raw = s0 && key in s0 ? s0[key] : min, y = e.clientY, moved = false;
+      if (!perPx) set(at(e));
+      const move = (ev) => {
+        if (ev.pointerId !== e.pointerId) return;
+        if (!perPx) { set(at(ev)); return; }
+        if (!moved) { if (Math.abs(ev.clientY - e.clientY) < 3) return; moved = true; y = ev.clientY; return; }
+        raw = clamp(raw + (y - ev.clientY) * perPx, min, max); y = ev.clientY;
+        set(raw);
+      };
       const up = (ev) => {
         if (ev.pointerId !== e.pointerId) return;
+        // a tap: go there (not on the knob itself, where a tap would only knock the size off)
+        if (perPx && !moved && ev.type === 'pointerup' && (e.clientY < k.top - 4 || e.clientY > k.bottom + 4)) set(at(e));
         el.classList.remove('on');
         el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
       };
       el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     });
-    el.addEventListener('wheel', (e) => { e.preventDefault(); const s = Prefs.tool(this.owner()); if (s && key in s) set(fromT(toT(s[key]) - Math.sign(e.deltaY) * 0.03)); }, { passive: false });
+    el.addEventListener('wheel', (e) => { e.preventDefault(); const s = Prefs.tool(this.owner()); if (s && key in s) set(clamp(s[key] - Math.sign(e.deltaY) * nudge, min, max)); }, { passive: false });
     el.addEventListener('keydown', (e) => {
       const s = Prefs.tool(this.owner()), d = e.key === 'ArrowUp' ? 1 : e.key === 'ArrowDown' ? -1 : 0;
-      if (s && key in s && d) { e.preventDefault(); set(fromT(toT(s[key]) + d * 0.03)); }
+      if (s && key in s && d) { e.preventDefault(); set(clamp(s[key] + d * nudge, min, max)); }
     });
     for (const t of ['touchstart', 'touchmove']) el.addEventListener(t, (e) => e.preventDefault(), { passive: false });
     return { el, show, key };

@@ -626,7 +626,7 @@ document.addEventListener('keydown', (e) => {
     case '[': case ']':
       if (s && 'size' in s) {
         const textTool = Tools.id === 'text';
-        s.size = clamp(k === ']' ? Math.max(s.size + 1, Math.round(s.size * 1.2)) : Math.min(s.size - 1, Math.round(s.size / 1.2)), textTool ? 6 : 1, textTool ? 600 : 250);
+        s.size = clamp(s.size + (k === ']' ? 2 : -2), textTool ? 6 : 1, textTool ? 600 : 250);
         Prefs.save(); Editor.updateToolSummary(); Stage.dirtyOverlay();
         if (Editor.optionsOpen) OptionsBar.render();
       }
