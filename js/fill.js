@@ -130,48 +130,55 @@ const Fill = {
      leave it out (Luke, 2026-12-17: only the lines on the faint next/previous frame). Render.onion. */
   FILL_A: 254,
   /* Take away the biggest bucket splash on one layer of one frame (Luke, 2026-12-17: a bucketed background covered
-     everything). The splash = the largest patch of one solid colour, counted by its inside pixels, so thin lines
-     (all edge) lose to a filled area. Its soft rim where it was tucked under the lines goes too. One undo step. */
+     everything). Only bucket paint counts (alpha FILL_A, never what the pen drew), one colour joined up; the biggest by
+     its inside pixels. Splashes just like it (same colour, same size and shape, e.g. both eyes) go too, and so does their
+     soft rim where they were tucked under the lines. One undo step. Fills made before FILL_A can't be told apart. */
   clearBiggest(frame, layer) {
-    const W = Doc.p.width, H = Doc.p.height, N = W * H;
+    const W = Doc.p.width, H = Doc.p.height, N = W * H, FA = this.FILL_A;
     if (!Doc.hasInk(frame.cells[layer.id])) { UI.toast('Nothing is drawn on this layer here'); return false; }
     const cell = Doc.editCell(frame, layer), cx = cell.canvas.getContext('2d');
     const img = cx.getImageData(0, 0, W, H), d = img.data;
-    const lab = new Int32Array(N).fill(-1), stack = new Int32Array(N);
-    const same = (a, b) => d[b * 4 + 3] >= 250 && Math.abs(d[a * 4] - d[b * 4]) < 6 && Math.abs(d[a * 4 + 1] - d[b * 4 + 1]) < 6 && Math.abs(d[a * 4 + 2] - d[b * 4 + 2]) < 6;
-    let best = -1, bestIn = 0, id = 0;
+    const lab = new Int32Array(N).fill(-1), stack = new Int32Array(N), comps = [];
+    const same = (a, b) => d[b * 4 + 3] === FA && Math.abs(d[a * 4] - d[b * 4]) < 6 && Math.abs(d[a * 4 + 1] - d[b * 4 + 1]) < 6 && Math.abs(d[a * 4 + 2] - d[b * 4 + 2]) < 6;
     for (let s = 0; s < N; s++) {
-      if (lab[s] >= 0 || d[s * 4 + 3] < 250) continue;
-      let top = 0, inside = 0; stack[top++] = s; lab[s] = id;
+      if (lab[s] >= 0 || d[s * 4 + 3] !== FA) continue;
+      const id = comps.length, c = { id, n: 0, inside: 0, x: W, y: H, x2: 0, y2: 0, rgb: [d[s * 4], d[s * 4 + 1], d[s * 4 + 2]] };
+      let top = 0; stack[top++] = s; lab[s] = id;
       while (top) {
-        const i = stack[--top], x = i % W;
+        const i = stack[--top], x = i % W, y = (i - x) / W;
+        c.n++; if (x < c.x) c.x = x; if (x > c.x2) c.x2 = x; if (y < c.y) c.y = y; if (y > c.y2) c.y2 = y;
         let all = 0;
         for (const n of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i + W < N ? i + W : -1]) {
           if (n < 0 || !same(s, n)) continue;
           all++;
           if (lab[n] < 0) { lab[n] = id; stack[top++] = n; }
         }
-        if (all === 4) inside++;
+        if (all === 4) c.inside++;
       }
-      if (inside > bestIn) { bestIn = inside; best = id; }
-      id++;
+      comps.push(c);
     }
-    if (best < 0 || bestIn < 400) { UI.toast('There is no bucket splash on this layer here'); return false; }
+    const best = comps.filter((c) => c.inside > 0).sort((p, q) => q.inside - p.inside)[0];
+    if (!best) { UI.toast('There is no bucket fill on this layer here (only fills made with the bucket can be cleared)'); return false; }
+    const near = (u, v, k) => Math.abs(u - v) <= Math.max(3, k * Math.max(u, v));
+    const twins = comps.filter((c) => c === best || (Math.abs(c.rgb[0] - best.rgb[0]) + Math.abs(c.rgb[1] - best.rgb[1]) + Math.abs(c.rgb[2] - best.rgb[2]) < 12
+      && near(c.n, best.n, 0.04) && near(c.x2 - c.x, best.x2 - best.x, 0.04) && near(c.y2 - c.y, best.y2 - best.y, 0.04)));
+    const pick = new Uint8Array(comps.length); for (const c of twins) pick[c.id] = 1;
     const mask = new Uint8Array(N);
-    for (let i = 0; i < N; i++) if (lab[i] === best) mask[i] = 1;
+    for (let i = 0; i < N; i++) if (lab[i] >= 0 && pick[lab[i]]) mask[i] = 1;
     const core = mask.slice();
     this.grow(mask, null, W, H, 2); // the soft rim it left at the lines' edges
     const r = { x: W, y: H, x2: -1, y2: -1 };
-    for (let i = 0; i < N; i++) if (mask[i]) { const x = i % W, y = (i - x) / W; if (x < r.x) r.x = x; if (x > r.x2) r.x2 = x; if (y < r.y) r.y = y; if (y > r.y2) r.y2 = y; }
+    for (const c of twins) { r.x = Math.min(r.x, c.x - 2); r.y = Math.min(r.y, c.y - 2); r.x2 = Math.max(r.x2, c.x2 + 2); r.y2 = Math.max(r.y2, c.y2 + 2); }
+    r.x = Math.max(0, r.x); r.y = Math.max(0, r.y); r.x2 = Math.min(W - 1, r.x2); r.y2 = Math.min(H - 1, r.y2);
     const b = { x: r.x, y: r.y, w: r.x2 - r.x + 1, h: r.y2 - r.y + 1 };
     const before = cx.getImageData(b.x, b.y, b.w, b.h), after = new ImageData(new Uint8ClampedArray(before.data), b.w, b.h), a = after.data;
-    const k0 = core.indexOf(1) * 4, c0 = [d[k0], d[k0 + 1], d[k0 + 2]];
+    const c0 = best.rgb;
     for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
       const i = (b.y + y) * W + b.x + x;
       if (!mask[i]) continue;
       const j = (y * b.w + x) * 4;
       if (core[i]) { a[j + 3] = 0; continue; }
-      // rim: only pixels that are mostly the splash's colour (a black line's edge stays)
+      // rim: only see-through pixels that are mostly the splash's colour (a line's edge stays)
       if (Math.abs(a[j] - c0[0]) + Math.abs(a[j + 1] - c0[1]) + Math.abs(a[j + 2] - c0[2]) < 60 && a[j + 3] < 250) a[j + 3] = 0;
     }
     cx.putImageData(after, b.x, b.y);
