@@ -266,11 +266,12 @@ const Prefs = {
     look: { id: '', desk: '', panel: '', accent: '' }, // the app's colours (looks.js)
     connectOn: false,  // 2026-12-06: "Keep lines connected" is the lasso's normal way now (Luke wants lines to stay joined)
     exampleAdded: false, // the example animation was put into the projects (website copy, gallery.js)
+    fillOwnLayer: false, // 2026-12-18: the bucket stops only at the lines on its own layer (Luke)
     penDoubled: false, // 2026-12-06: the pen's starting size went from 6 to 12 (Luke: "twice as thick")
     tools: {
       brush: { type: 'pen', size: 12, opacity: 1, smoothing: 35, pressure: true, joins: true },
       eraser: { type: 'hard', size: 28, opacity: 1, smoothing: 15, pressure: false },
-      fill: { mode: 'bucket', tolerance: 18, gap: 0, expand: 1, sample: 'all', opacity: 1 },
+      fill: { mode: 'bucket', tolerance: 18, gap: 0, expand: 1, sample: 'layer', opacity: 1 },
       select: { mode: 'lasso', tolerance: 18, connect: true },
       shape: { shape: 'line', size: 6, opacity: 1, filled: false, center: false, sides: 5, brush: 'pen' },
       ruler: { kind: 'ellipse', sides: 5 }, // it draws with the pen's size and opacity
@@ -299,6 +300,7 @@ const Prefs = {
       if (this.d.tools.brush.size === 6) this.d.tools.brush.size = 12;
       this.d.penDoubled = true;
     }
+    if (!this.d.fillOwnLayer) { this.d.tools.fill.sample = 'layer'; this.d.fillOwnLayer = true; }
     if (!this.d.connectOn) { this.d.tools.select.connect = true; this.d.connectOn = true; }
     // the rig tool's Show bones / Dragging a part switches are gone (Luke, 2026-12-07): bones show, a drag turns
     if (this.d.tools.rig) { delete this.d.tools.rig.showBones; this.d.tools.rig.drag = 'turn'; }
