@@ -99,8 +99,29 @@ const Reference = {
       this.drawSide();
     };
     c.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
-    c.addEventListener('pointerdown', (e) => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); last = null; });
+    // With the Color picker tool, one finger or the Pencil on the side photo picks its colour (Luke, 2026-12-18);
+    // two fingers still move and zoom it. Otherwise one finger moves it as before.
+    let picking = null;
+    const pick = (e) => {
+      const r = c.getBoundingClientRect(), k = c.width / r.width;
+      const x = Math.floor((e.clientX - r.left) * k), y = Math.floor((e.clientY - r.top) * k);
+      if (x < 0 || y < 0 || x >= c.width || y >= c.height) return;
+      const d = c.getContext('2d').getImageData(x, y, 1, 1).data;
+      if (d[3] >= 8) ColorPicker.set(Color.rgbToHex(d[0], d[1], d[2]));
+    };
+    const endPick = (keep) => {
+      picking = null;
+      if (!keep) return;
+      ColorPicker.addRecent(Prefs.d.color);
+      if (Prefs.tool('pick').back && Tools.prev && Tools.prev !== 'pick') Tools.set(Tools.prev);
+    };
+    c.addEventListener('pointerdown', (e) => {
+      c.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); last = null;
+      if (picking !== null) endPick(false); // a second finger: zoom instead
+      else if (pts.size === 1 && Tools.id === 'pick') { picking = e.pointerId; pick(e); }
+    });
     c.addEventListener('pointermove', (e) => {
+      if (e.pointerId === picking) { pick(e); return; }
       if (!pts.has(e.pointerId)) return;
       const prev = pts.get(e.pointerId);
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -109,7 +130,7 @@ const Reference = {
       if (last) { this.side.x += m.x - last.m.x; this.side.y += m.y - last.m.y; zoomAt(d / (last.d || d), m.x, m.y); }
       last = { d, m };
     });
-    const end = (e) => { pts.delete(e.pointerId); last = null; };
+    const end = (e) => { pts.delete(e.pointerId); last = null; if (e.pointerId === picking) endPick(e.type === 'pointerup'); };
     c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
     c.addEventListener('dblclick', () => this.fitSide());
     for (const t of ['touchstart', 'touchmove']) c.addEventListener(t, (e) => e.preventDefault(), { passive: false });
