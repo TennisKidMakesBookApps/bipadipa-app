@@ -269,7 +269,7 @@ const Prefs = {
     fillOwnLayer: false, // 2026-12-18: the bucket stops only at the lines on its own layer (Luke)
     penDoubled: false, // 2026-12-06: the pen's starting size went from 6 to 12 (Luke: "twice as thick")
     tools: {
-      brush: { type: 'pen', size: 12, opacity: 1, smoothing: 35, pressure: true, joins: true },
+      brush: { type: 'pen', size: 12, opacity: 1, smoothing: 35, pressure: true, joins: true, snap: false },
       eraser: { type: 'hard', size: 28, opacity: 1, smoothing: 15, pressure: false },
       fill: { mode: 'bucket', tolerance: 18, gap: 0, expand: 1, sample: 'layer', opacity: 1 },
       select: { mode: 'lasso', tolerance: 18, connect: true },

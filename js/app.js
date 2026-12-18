@@ -537,6 +537,8 @@ const OptionsBar = {
       if (id === 'brush') {
         el.append(UI.toggle({ label: 'Join line ends smoothly', value: s.joins !== false, title: 'A line that starts or ends on the end of another line joins it as one smooth line',
           onChange: (v) => set('joins', v) }));
+        el.append(UI.toggle({ label: 'Connect ends to lines', value: !!s.snap, title: 'A line that starts or stops just short of a line on this layer reaches it exactly. With no line right there, the end stays where you put it.',
+          onChange: (v) => set('snap', v) }));
         el.append(select('Symmetry', [['off', 'Off'], ['v', 'Left–right'], ['h', 'Top–bottom'], ['both', 'Four-way']],
           Prefs.d.symmetry, (v) => { Prefs.d.symmetry = v; save(); Stage.dirtyOverlay(); }));
       } else {

@@ -17,6 +17,31 @@ const Joins = {
   MAX_ENDS: 120, MAX_BYTES: 96e6,
 
   on() { return Prefs.tool('brush').joins !== false; },
+  /* "Connect ends to lines" (Luke, 2026-12-18): a line that starts or stops just short of ANY line on its layer
+     reaches it exactly, so both ends can be perfectly connected. Only a line right in front of the end (within about a
+     fingertip, in the direction the line was going) counts; with none there the end stays where it was put. */
+  snapOn() { return !!Prefs.tool('brush').snap; },
+  /* Where the end of pts (atStart: its start) should reach: the nearest drawn pixel of this cell ahead of it, or null
+     (nothing close enough, or it already touches a line). */
+  snapTarget(cell, pts, size, dirSpan, atStart) {
+    if (!cell || !cell.canvas || pts.length < 2) return null;
+    const e = pts[atStart ? 0 : pts.length - 1], o = this.outward(pts, dirSpan, atStart);
+    if (!o.dx && !o.dy) return null;
+    const R = Math.max(size * 1.2, 20 / Stage.zoom), touch = Math.max(size * 0.35, 1.5);
+    const x0 = Math.floor(e.x - R), y0 = Math.floor(e.y - R), n = Math.ceil(2 * R) + 1;
+    const cx = x0 - Math.round(cell.x || 0), cy = y0 - Math.round(cell.y || 0);
+    const d = cell.canvas.getContext('2d').getImageData(cx, cy, n, n).data;
+    let best = null, bestD = Infinity;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      if (d[(j * n + i) * 4 + 3] <= 60) continue;
+      const px = x0 + i + 0.5, py = y0 + j + 0.5, vx = px - e.x, vy = py - e.y, dist = Math.hypot(vx, vy);
+      if (dist <= touch) return null; // already on a line
+      if (dist > R || dist >= bestD) continue;
+      if ((vx * o.dx + vy * o.dy) / dist < 0.75) continue; // not ahead of the end (within about 40 degrees)
+      best = { x: px, y: py }; bestD = dist;
+    }
+    return best;
+  },
   reset() { this.ends = []; this.lines = []; },
   lineOf(id) { return this.lines.find((r) => r.line === id) || null; },
   keep(r) {
@@ -140,14 +165,14 @@ class JoinLine {
     this.raw = [q]; this.s = 0;
     // Ends near the pen. Which one (if any) to join is decided once the line shows which way it goes.
     this.near = this.candidates(q, null);
-    this.decided = !this.near.length;
+    this.decided = !this.near.length && !Joins.snapOn();
     this.stroke = new Stroke(Stage.sx, o);
     this.stroke.begin(q);
     this.shaped = [q];
   }
   candidates(q, skip) {
     const out = [], cell = this.cell;
-    if (!cell) return out;
+    if (!cell || !Joins.on()) return out;
     for (const e of Joins.ends.slice().reverse()) { // newest first, so it wins a tie
       if (e.cell !== cell || e.ink !== this.ink || e === skip || (this.L && e.line === this.L.line)) continue;
       const d = Math.hypot(e.x - q.x, e.y - q.y);
@@ -191,6 +216,12 @@ class JoinLine {
       this.head = { e, x, y, pr, ox, oy, span: Math.max(this.size * 3, Math.hypot(ox, oy) * 4, 12 / Stage.zoom) };
       return;
     }
+    // no line end to join: reach a line just behind the start (Connect ends to lines)
+    const t = Joins.snapOn() && Joins.snapTarget(this.cell, this.raw, this.size, this.dirSpan, true);
+    if (t) {
+      const q0 = this.raw[0], ox = t.x - q0.x, oy = t.y - q0.y;
+      this.head = { e: null, x: t.x, y: t.y, pr: Joins.steady(this.raw, this.prSpan, true), ox, oy, span: Math.max(this.size * 3, Math.hypot(ox, oy) * 4, 12 / Stage.zoom) };
+    }
   }
   /* Take a recent line out of the drawing, to redraw it together with this one. false if it isn't there any more. */
   takeL(L) {
@@ -227,7 +258,7 @@ class JoinLine {
     const chain = this.before || this.raw, start = this.before ? this.before[0] : this.head || this.raw[0];
     const length = this.s + (this.before ? Joins.len(this.before) : 0);
     const reach = Joins.reach(this.size), dSelf = Math.hypot(start.x - end.x, start.y - end.y);
-    if (dSelf <= reach && dSelf < bestD && length > 4 * reach) {
+    if (Joins.on() && dSelf <= reach && dSelf < bestD && length > 4 * reach) {
       const so = Joins.outward(chain, this.dirSpan, true);
       if (so.dx * o.dx + so.dy * o.dy < 0.5) {
         best = { self: true, x: start.x, y: start.y, pr: this.before ? Joins.steady(this.before, this.prSpan, true) : this.head ? this.head.pr : Joins.steady(this.raw, this.prSpan, true) };
@@ -244,6 +275,9 @@ class JoinLine {
       }
       this.tail = { x, y, pr };
       repaint = true;
+    } else if (Joins.snapOn()) { // no line end to join: reach a line just ahead of the end (Connect ends to lines)
+      const t = Joins.snapTarget(this.cell, this.raw, this.size, this.dirSpan, false);
+      if (t) { this.tail = { x: t.x, y: t.y, pr: Joins.steady(this.raw, this.prSpan, false) }; repaint = true; }
     }
     if (repaint) this.paint(true);
     else this.stroke.end(this.shaped[this.shaped.length - 1]);

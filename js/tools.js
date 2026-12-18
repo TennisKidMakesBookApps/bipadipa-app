@@ -140,7 +140,7 @@ function paintTool(id, name, ic, key, erase) {
       this.line = null;
       const shiftLine = p.shift && this.last && this.lastFrame === Doc.frame;
       // A brush line that starts or ends on another line's end joins it smoothly (joins.js).
-      if (!erase && !this.guide && !shiftLine && Joins.on()) this.line = Joins.begin(o, s, p); // starts the stroke itself
+      if (!erase && !this.guide && !shiftLine && (Joins.on() || Joins.snapOn())) this.line = Joins.begin(o, s, p); // starts the stroke itself
       this.stroke = this.line ? this.line.stroke : new Stroke(Stage.sx, o);
       if (this.guide) { p = this.guide.first; this.stroke.begin(p); Tools.lockTo(this.guide, p); }
       else if (shiftLine) this.stroke.line(this.last, p);
