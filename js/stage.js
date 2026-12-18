@@ -336,9 +336,36 @@ const Stage = {
     Object.assign(this, { zoom: v.zoom, panX: v.panX, panY: v.panY, rot: v.rot });
     this.dirty(); Bus.emit('view');
   },
+  /* iPad Safari sometimes never sends the lift (pointerup / pointercancel) when things go fast. Then the drawing
+     thought the pen was still down and ignored every new line and finger for good (Luke, 2026-12-17: "if i start
+     doing too much too quick than it breaks and freezes up"). There is only one pen and one mouse, so a new one
+     going down means the old one is gone; a finger that sent nothing for 2 s is gone too. What it was drawing is
+     finished, and it is forgotten. */
+  dropStale(e) {
+    const now = performance.now();
+    this.palms.delete(e.pointerId);
+    for (const [id, p] of [...this.pointers]) {
+      const gone = id === e.pointerId || (e.pointerType !== 'touch' && p.type !== 'touch') || (p.type === 'touch' && now - p.seen > 2000);
+      if (!gone) continue;
+      this.pointers.delete(id);
+      if (this.mode === 'tool' && id === this.toolPointer) {
+        this.mode = this.toolPointer = null;
+        const pend = this.pendingTouch;
+        this.pendingTouch = null;
+        try {
+          if (pend) Tools.down(pend);
+          this.rect = this.over.getBoundingClientRect();
+          Tools.up(this.evt({ clientX: p.x, clientY: p.y, pointerType: p.type, pressure: 0, type: 'pointerup' }, {}));
+        } catch (err) { try { Tools.cancelActive(); } catch (_) {} }
+      } else if (this.mode === 'pan' && this.panStart && id === this.panStart.id) this.mode = null;
+      if (this.mode === 'gesture' && this.touches().length < 2) { this.mode = null; this.gesture = null; }
+    }
+    if (!this.pointers.size && this.mode) { this.mode = this.toolPointer = this.pendingTouch = this.gesture = null; }
+  },
   onDown(e) {
     if (!Doc.p) return;
     if (e.pointerType === 'pen') this.penSeen = performance.now();
+    this.dropStale(e);
     // The pen goes first: a touch while the pen (or mouse) is down, or the resting hand, is ignored until it lifts.
     if (e.pointerType === 'touch' && ([...this.pointers.values()].some((p) => p.type !== 'touch') || this.isPalm(e))) { this.palms.add(e.pointerId); return; }
     if (e.pointerType === 'pen' && this.touches().length) {
@@ -358,7 +385,7 @@ const Stage = {
     }
     this.rect = this.over.getBoundingClientRect();
     try { this.over.setPointerCapture(e.pointerId); } catch (_) {}
-    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, type: e.pointerType, time: performance.now() });
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, type: e.pointerType, time: performance.now(), seen: performance.now() });
     if (e.pointerType === 'touch') {
       this.hover = null;
       const n = this.touches().length;
@@ -411,7 +438,7 @@ const Stage = {
     if (e.pointerType === 'pen') this.penSeen = performance.now();
     if (this.palms.has(e.pointerId)) return;
     const pp = this.pointers.get(e.pointerId);
-    if (pp) { pp.x = e.clientX; pp.y = e.clientY; }
+    if (pp) { pp.x = e.clientX; pp.y = e.clientY; pp.seen = performance.now(); }
     if (this.mode === 'gesture') {
       if (pp) {
         if (Math.hypot(pp.x - pp.x0, pp.y - pp.y0) > 8) this.gesture.tap = false;
@@ -477,13 +504,17 @@ const Stage = {
       return;
     }
     if (this.mode === 'tool' && e.pointerId === this.toolPointer) {
-      if (cancelled) this.cancelToolInput();
-      else {
-        if (this.pendingTouch) Tools.down(this.pendingTouch);
-        Tools.up(this.evt(e, e));
+      // finally: a tool that hits a problem must not leave the drawing thinking the pen is still down
+      try {
+        if (cancelled) this.cancelToolInput();
+        else {
+          if (this.pendingTouch) Tools.down(this.pendingTouch);
+          Tools.up(this.evt(e, e));
+        }
+      } finally {
+        this.mode = this.toolPointer = this.pendingTouch = null;
+        this.dirtyOverlay();
       }
-      this.mode = this.toolPointer = this.pendingTouch = null;
-      this.dirtyOverlay();
     }
   },
   startGesture() {
