@@ -300,7 +300,7 @@ const Prefs = {
       if (this.d.tools.brush.size === 6) this.d.tools.brush.size = 12;
       this.d.penDoubled = true;
     }
-    if (!this.d.fillOwnLayer) { this.d.tools.fill.sample = 'layer'; this.d.fillOwnLayer = true; }
+    if (!this.d.fillOwnLayer && this.d.tools.fill) { this.d.tools.fill.sample = 'layer'; this.d.fillOwnLayer = true; }
     if (!this.d.connectOn) { this.d.tools.select.connect = true; this.d.connectOn = true; }
     // the rig tool's Show bones / Dragging a part switches are gone (Luke, 2026-12-07): bones show, a drag turns
     if (this.d.tools.rig) { delete this.d.tools.rig.showBones; this.d.tools.rig.drag = 'turn'; }

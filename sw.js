@@ -15,13 +15,25 @@ self.addEventListener('install', (e) => e.waitUntil((async () => {
   await self.skipWaiting();
 })()));
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+/* Network first, but a slow or stuck connection waits at most WAIT ms before the saved copy is used (Luke, 2026-12-18:
+   the iPad opened all black or white forever: with no time limit a stuck download kept the app from starting).
+   Only a page visit falls back to index.html: a missing script given the page instead broke the start. */
+const WAIT = 3000;
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
-  e.respondWith(
-    fetch(req, { cache: 'no-cache' }).then((res) => {
+  const saved = () => caches.match(req, { ignoreSearch: true }).then((hit) => hit || (req.mode === 'navigate' ? caches.match('./index.html') : undefined));
+  e.respondWith(new Promise((resolve, reject) => {
+    let done = false;
+    const give = (res) => { if (!done && res) { done = true; resolve(res); } };
+    const net = fetch(req, { cache: 'no-cache' }).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
       return res;
-    }).catch(() => caches.match(req, { ignoreSearch: true }).then((hit) => hit || caches.match('./index.html')))
-  );
+    });
+    const timer = setTimeout(() => saved().then(give), WAIT);
+    net.then((res) => { clearTimeout(timer); give(res); }, () => {
+      clearTimeout(timer);
+      saved().then((hit) => { if (hit) give(hit); else if (!done) { done = true; reject(new Error('offline')); } });
+    });
+  }));
 });

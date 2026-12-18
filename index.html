@@ -61,6 +61,20 @@ if (location.protocol === 'https:' && 'serviceWorker' in navigator && !window.ch
   };
 })();
 </script>
+<script>
+/* If the app has not started after 10 s, say why on the screen (the iPad has no console; Luke, 2026-12-18: it opened
+   all black or white). app.js sets window.__booted. */
+window.__bootErr = [];
+addEventListener('error', (e) => { __bootErr.push((e.message || 'error') + ' (' + String(e.filename || '').split('/').pop() + ':' + (e.lineno || '') + ')'); });
+setTimeout(() => {
+  if (window.__booted) return;
+  const d = document.createElement('pre');
+  d.style.cssText = 'position:fixed;inset:24px;z-index:99999;margin:0;padding:18px;background:#fff;color:#000;font:16px/1.4 system-ui,sans-serif;white-space:pre-wrap;overflow:auto;border-radius:12px';
+  d.textContent = 'BipaDipa did not start. Take a screenshot of this for Claude, then swipe the app closed and open it again.\n\n' +
+    (__bootErr.join('\n') || 'No error message (something is still loading: check the Wi-Fi).') + '\n\n' + navigator.userAgent;
+  (document.body || document.documentElement).appendChild(d);
+}, 10000);
+</script>
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/editor.css">
 <link rel="stylesheet" href="css/gallery.css">

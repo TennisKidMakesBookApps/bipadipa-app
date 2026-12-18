@@ -714,6 +714,10 @@ if (/^https?:/.test(location.protocol)) {
 
 /* ---------- start ---------- */
 function boot() {
+  try { bootApp(); window.__booted = true; }
+  catch (e) { (window.__bootErr || []).push('start: ' + (e && e.stack || e)); throw e; }
+}
+function bootApp() {
   const missing = ['Icons', 'GIFEncoder', 'ZipKit', 'encodeWAV', 'SFX'].filter((n) => { try { return typeof eval(n) === 'undefined'; } catch (_) { return true; } });
   if (missing.length) console.warn('Missing libraries:', missing.join(', '));
   Prefs.load();
