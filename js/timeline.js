@@ -114,7 +114,10 @@ const Timeline = {
       h('div', { class: 'tl-summary' },
         button('frames', 'All frames', () => { Player.stop(); FrameViewer.open(); }, 'tl-frames-btn', 'Frames'),
         this.counter, this.lenEl),
-      h('div', { class: 'tl-transport' }, this.prevBtn, this.playBtn, this.nextBtn,
+      h('div', { class: 'tl-transport' }, this.prevBtn,
+        // between the left arrow and Play (Luke, 2026-12-17): take away the biggest bucket splash on this layer, this frame
+        button('bucket', 'Clear the biggest bucket fill on this layer (this frame only)', () => { Player.stop(); if (Tools.canDraw()) Fill.clearBiggest(Doc.frame, Doc.layer); }, 'tl-unfill'),
+        this.playBtn, this.nextBtn,
         button('plus', 'Add a frame at the end', () => { Player.stop(); Doc.addFrame(Doc.p.frames.length); }, 'tl-add-frame'),
         Selection.flipButton('tl-flip')),
       h('div', { class: 'tl-actions' }, this.fpsBtn, this.onionBtn, this.soundBtn, this.moreBtn),
@@ -1032,7 +1035,6 @@ const Timeline = {
       { label: 'Move left', icon: 'prev', disabled: i === 0, onClick: () => Doc.moveFrames([i], i - 1) },
       { label: 'Move right', icon: 'next', disabled: i === n - 1, onClick: () => Doc.moveFrames([i], i + 2) },
       '-',
-      { label: 'Clear biggest bucket', icon: 'bucket', hint: 'this layer', disabled: !drawn || layer.kind === 'group', onClick: () => Tools.canDraw() && Fill.clearBiggest(f, layer) },
       { label: 'Delete layer', icon: 'trash', hint: 'this frame', danger: true, disabled: !one || Doc.isGone(i, layer), onClick: () => Doc.deleteDrawing(i, layer, true) },
       { label: 'Delete frame', icon: 'trash', hint: 'all layers', danger: true, onClick: () => Doc.deleteFrames([i]) },
     ]);
