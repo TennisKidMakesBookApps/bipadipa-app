@@ -126,6 +126,9 @@ const Fill = {
   },
 
   /* Paint the region into img (an ImageData covering bbox of the layer). */
+  /* Bucket paint is marked by an alpha of 254 where it is solid (nobody can see the difference), so the onion skin can
+     leave it out (Luke, 2026-12-17: only the lines on the faint next/previous frame). Render.onion. */
+  FILL_A: 254,
   paint(img, bbox, W, res, rgb, alpha) {
     const d = img.data, { mask, core, clearSeed } = res;
     const fa = clamp(alpha, 0, 1);
@@ -136,14 +139,14 @@ const Fill = {
         if (!mask[i]) continue;
         const j = (y * bbox.w + x) * 4;
         if (!clearSeed && core[i]) {          // re-colour: replace
-          d[j] = rgb.r; d[j + 1] = rgb.g; d[j + 2] = rgb.b; d[j + 3] = fa * 255;
+          d[j] = rgb.r; d[j + 1] = rgb.g; d[j + 2] = rgb.b; d[j + 3] = fa >= 1 ? this.FILL_A : fa * 255;
         } else {                              // tuck the colour behind what is already there
           const da = d[j + 3] / 255, fa2 = fa * (1 - da), oa = da + fa2;
           if (oa <= 0) continue;
           d[j] = (d[j] * da + rgb.r * fa2) / oa;
           d[j + 1] = (d[j + 1] * da + rgb.g * fa2) / oa;
           d[j + 2] = (d[j + 2] * da + rgb.b * fa2) / oa;
-          d[j + 3] = oa * 255;
+          d[j + 3] = da === 0 && oa >= 1 ? this.FILL_A : oa * 255; // empty before: all bucket paint
         }
       }
     }

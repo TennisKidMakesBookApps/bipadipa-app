@@ -139,6 +139,11 @@ const Render = {
     x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1;
     x.clearRect(0, 0, c.width, c.height);
     this.drawLayers(x, frame, null, layerOnly ? Doc.layer : null);
+    // leave out solid bucket paint (fill.js FILL_A): the faint frame shows the lines, not big areas of colour
+    const img = x.getImageData(0, 0, c.width, c.height), d = img.data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] === Fill.FILL_A) { d[i] = 0; n++; }
+    if (n) x.putImageData(img, 0, 0);
     if (tint) {
       x.globalCompositeOperation = 'source-in';
       x.fillStyle = tint;
