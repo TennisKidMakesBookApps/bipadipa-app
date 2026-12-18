@@ -129,6 +129,56 @@ const Fill = {
   /* Bucket paint is marked by an alpha of 254 where it is solid (nobody can see the difference), so the onion skin can
      leave it out (Luke, 2026-12-17: only the lines on the faint next/previous frame). Render.onion. */
   FILL_A: 254,
+  /* Take away the biggest bucket splash on one layer of one frame (Luke, 2026-12-17: a bucketed background covered
+     everything). The splash = the largest patch of one solid colour, counted by its inside pixels, so thin lines
+     (all edge) lose to a filled area. Its soft rim where it was tucked under the lines goes too. One undo step. */
+  clearBiggest(frame, layer) {
+    const W = Doc.p.width, H = Doc.p.height, N = W * H;
+    if (!Doc.hasInk(frame.cells[layer.id])) { UI.toast('Nothing is drawn on this layer here'); return false; }
+    const cell = Doc.editCell(frame, layer), cx = cell.canvas.getContext('2d');
+    const img = cx.getImageData(0, 0, W, H), d = img.data;
+    const lab = new Int32Array(N).fill(-1), stack = new Int32Array(N);
+    const same = (a, b) => d[b * 4 + 3] >= 250 && Math.abs(d[a * 4] - d[b * 4]) < 6 && Math.abs(d[a * 4 + 1] - d[b * 4 + 1]) < 6 && Math.abs(d[a * 4 + 2] - d[b * 4 + 2]) < 6;
+    let best = -1, bestIn = 0, id = 0;
+    for (let s = 0; s < N; s++) {
+      if (lab[s] >= 0 || d[s * 4 + 3] < 250) continue;
+      let top = 0, inside = 0; stack[top++] = s; lab[s] = id;
+      while (top) {
+        const i = stack[--top], x = i % W;
+        let all = 0;
+        for (const n of [x > 0 ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i >= W ? i - W : -1, i + W < N ? i + W : -1]) {
+          if (n < 0 || !same(s, n)) continue;
+          all++;
+          if (lab[n] < 0) { lab[n] = id; stack[top++] = n; }
+        }
+        if (all === 4) inside++;
+      }
+      if (inside > bestIn) { bestIn = inside; best = id; }
+      id++;
+    }
+    if (best < 0 || bestIn < 400) { UI.toast('There is no bucket splash on this layer here'); return false; }
+    const mask = new Uint8Array(N);
+    for (let i = 0; i < N; i++) if (lab[i] === best) mask[i] = 1;
+    const core = mask.slice();
+    this.grow(mask, null, W, H, 2); // the soft rim it left at the lines' edges
+    const r = { x: W, y: H, x2: -1, y2: -1 };
+    for (let i = 0; i < N; i++) if (mask[i]) { const x = i % W, y = (i - x) / W; if (x < r.x) r.x = x; if (x > r.x2) r.x2 = x; if (y < r.y) r.y = y; if (y > r.y2) r.y2 = y; }
+    const b = { x: r.x, y: r.y, w: r.x2 - r.x + 1, h: r.y2 - r.y + 1 };
+    const before = cx.getImageData(b.x, b.y, b.w, b.h), after = new ImageData(new Uint8ClampedArray(before.data), b.w, b.h), a = after.data;
+    const k0 = core.indexOf(1) * 4, c0 = [d[k0], d[k0 + 1], d[k0 + 2]];
+    for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) {
+      const i = (b.y + y) * W + b.x + x;
+      if (!mask[i]) continue;
+      const j = (y * b.w + x) * 4;
+      if (core[i]) { a[j + 3] = 0; continue; }
+      // rim: only pixels that are mostly the splash's colour (a black line's edge stays)
+      if (Math.abs(a[j] - c0[0]) + Math.abs(a[j + 1] - c0[1]) + Math.abs(a[j + 2] - c0[2]) < 60 && a[j + 3] < 250) a[j + 3] = 0;
+    }
+    cx.putImageData(after, b.x, b.y);
+    pushPatch('Clear bucket splash', frame, layer, cell, b, before, after);
+    Doc.touch(cell, frame);
+    return true;
+  },
   paint(img, bbox, W, res, rgb, alpha) {
     const d = img.data, { mask, core, clearSeed } = res;
     const fa = clamp(alpha, 0, 1);

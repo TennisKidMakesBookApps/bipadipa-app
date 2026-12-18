@@ -1032,6 +1032,7 @@ const Timeline = {
       { label: 'Move left', icon: 'prev', disabled: i === 0, onClick: () => Doc.moveFrames([i], i - 1) },
       { label: 'Move right', icon: 'next', disabled: i === n - 1, onClick: () => Doc.moveFrames([i], i + 2) },
       '-',
+      { label: 'Clear biggest bucket', icon: 'bucket', hint: 'this layer', disabled: !drawn || layer.kind === 'group', onClick: () => Tools.canDraw() && Fill.clearBiggest(f, layer) },
       { label: 'Delete layer', icon: 'trash', hint: 'this frame', danger: true, disabled: !one || Doc.isGone(i, layer), onClick: () => Doc.deleteDrawing(i, layer, true) },
       { label: 'Delete frame', icon: 'trash', hint: 'all layers', danger: true, onClick: () => Doc.deleteFrames([i]) },
     ]);
