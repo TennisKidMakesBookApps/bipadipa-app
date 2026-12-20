@@ -62,6 +62,7 @@ const Gallery = {
       h('div', { class: 'studio-intro-content' },
         h('h1', { id: 'studio-title' }, 'Your animations'),
         h('p', null, 'Your projects save automatically as you draw.'),
+        h('p', { class: 'studio-version' }, 'Version ' + APP_VERSION),
         h('div', { class: 'studio-actions' },
           h('button', { class: 'studio-new g-new', onclick: () => this.newProject() }, icon('plus'), 'New animation'),
           h('button', { class: 'studio-import', title: 'Open a .bipa project file', onclick: () => this.importFile() }, icon('folder'), 'Open project'))),

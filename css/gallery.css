@@ -127,3 +127,4 @@
 .pics-empty { grid-column: 1 / -1; align-self: center; margin: 40px 0; text-align: center; color: var(--ink-2); }
 .pics-key { display: flex; flex-direction: column; gap: 10px; }
 .pics-key p { margin: 0; }
+.studio-intro p.studio-version { margin-top: 6px; font-size: 12px; opacity: .55; }

@@ -277,7 +277,9 @@ const Editor = {
     } catch (e) {
       console.error(e);
       prog.close();
-      UI.alert('Could not open this animation', e.message);
+      // a part of the app is missing (broken saved copy on the iPad): load fresh once, else say where it broke
+      if (e instanceof ReferenceError && /^https?:/.test(location.protocol) && loadFresh.once()) return;
+      UI.alert('Could not open this animation', e.message + '\n\nVersion ' + APP_VERSION + '\n' + String(e.stack || '').split('\n').slice(0, 3).join('\n'));
     }
   },
   create(opts) {
@@ -714,6 +716,8 @@ if (/^https?:/.test(location.protocol)) {
   window.addEventListener('unhandledrejection', (e) => tell(e.reason && (e.reason.message || e.reason)));
 }
 
+/* Shown under "Your animations", so a screenshot tells which copy of the app the iPad runs. Change it with every update. */
+const APP_VERSION = '2026-12-20';
 /* ---------- start ---------- */
 function boot() {
   try { bootApp(); window.__booted = true; }
@@ -746,18 +750,23 @@ const PARTS = ['Icons', 'GIFEncoder', 'ZipKit', 'encodeWAV', 'SFX', 'Prefs', 'Mo
   'Looks', 'Characters', 'SideBar', 'MiniBar', 'Mega', 'MegaFx', 'MegaPlus', 'MegaMarkers', 'MegaChannels', 'MegaNetwork', 'MegaTemplates',
   'MegaContour', 'MegaVector', 'MegaDeform', 'MegaCamera', 'MegaPanel', 'Gate', 'Editor'];
 async function loadFresh(missing) {
-  const key = 'bipadipa-fresh', last = +sessionStorage.getItem(key) || 0;
-  if (Date.now() - last > 120000) {
-    sessionStorage.setItem(key, String(Date.now()));
-    try { for (const k of await caches.keys()) await caches.delete(k); } catch (_) {}
-    try { for (const r of (await navigator.serviceWorker?.getRegistrations()) || []) await r.update(); } catch (_) {}
-    location.reload();
-    return;
-  }
+  if (loadFresh.once()) return;
   (window.__bootErr || []).push('Missing parts: ' + missing.join(', '));
   if (window.__showBootProblem) window.__showBootProblem();
   try { boot(); } catch (e) { console.error(e); }
 }
+/* Throw away every saved copy and reload, at most once in 2 minutes. true = reloading. */
+loadFresh.once = () => {
+  const key = 'bipadipa-fresh', last = +sessionStorage.getItem(key) || 0;
+  if (Date.now() - last < 120000) return false;
+  sessionStorage.setItem(key, String(Date.now()));
+  (async () => {
+    try { for (const k of await caches.keys()) await caches.delete(k); } catch (_) {}
+    try { for (const r of (await navigator.serviceWorker?.getRegistrations()) || []) await r.update(); } catch (_) {}
+    location.reload();
+  })();
+  return true;
+};
 const missingParts = PARTS.filter((n) => { try { return typeof eval(n) === 'undefined'; } catch (_) { return true; } });
 if (missingParts.length && /^https?:/.test(location.protocol)) loadFresh(missingParts);
 else if (Gate.needed()) Gate.pass().then(boot); else boot(); // the website copy is locked (gate.js)
