@@ -737,4 +737,27 @@ function bootApp() {
   if (bootstrap.register) bootstrap.register(DesktopUpdates, firstScreen);
   Promise.resolve(firstScreen).then(() => Gallery.addExample());
 }
-if (Gate.needed()) Gate.pass().then(boot); else boot(); // the website copy is locked (gate.js)
+/* Every part of the app must have loaded. On the iPad one was missing (Luke, 2026-12-19: "Can't find variable: Render" on
+   every animation): a broken saved copy. Then the saved copy is thrown away and the app loads fresh, once; if a part is
+   still missing, the problem box (index.html) says which, and the app starts as far as it can. */
+const PARTS = ['Icons', 'GIFEncoder', 'ZipKit', 'encodeWAV', 'SFX', 'Prefs', 'Modes', 'DB', 'Doc', 'Render', 'BRUSH_TYPES', 'Joins', 'Fill',
+  'Stage', 'Selection', 'Tools', 'Ruler', 'Rig', 'Bones', 'Skel', 'Bind', 'MeshDraw', 'BoneRig', 'Rigger', 'Reference', 'UI', 'ColorPicker',
+  'LayersPanel', 'AudioEngine', 'Player', 'Timeline', 'Exporter', 'Importer', 'Pictures', 'Gallery', 'DesktopUpdates', 'Inbetween', 'Tween',
+  'Looks', 'Characters', 'SideBar', 'MiniBar', 'Mega', 'MegaFx', 'MegaPlus', 'MegaMarkers', 'MegaChannels', 'MegaNetwork', 'MegaTemplates',
+  'MegaContour', 'MegaVector', 'MegaDeform', 'MegaCamera', 'MegaPanel', 'Gate', 'Editor'];
+async function loadFresh(missing) {
+  const key = 'bipadipa-fresh', last = +sessionStorage.getItem(key) || 0;
+  if (Date.now() - last > 120000) {
+    sessionStorage.setItem(key, String(Date.now()));
+    try { for (const k of await caches.keys()) await caches.delete(k); } catch (_) {}
+    try { for (const r of (await navigator.serviceWorker?.getRegistrations()) || []) await r.update(); } catch (_) {}
+    location.reload();
+    return;
+  }
+  (window.__bootErr || []).push('Missing parts: ' + missing.join(', '));
+  if (window.__showBootProblem) window.__showBootProblem();
+  try { boot(); } catch (e) { console.error(e); }
+}
+const missingParts = PARTS.filter((n) => { try { return typeof eval(n) === 'undefined'; } catch (_) { return true; } });
+if (missingParts.length && /^https?:/.test(location.protocol)) loadFresh(missingParts);
+else if (Gate.needed()) Gate.pass().then(boot); else boot(); // the website copy is locked (gate.js)
