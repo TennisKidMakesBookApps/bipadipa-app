@@ -187,7 +187,7 @@ const Rigger = (() => {
     if (!b) return false;
     const before = record && snapParts();
     // a picture of what it shows on this frame, only the drawn area (a layer being drawn on is kept full size)
-    R.parts.push({ id: uid(), name: l.name, c: cropCanvas(cell.canvas, b.x, b.y, b.w, b.h), x: cell.x + b.x, y: cell.y + b.y, visible: l.visible, bindTo: l.bindTo || '', src: l.id, role: l.role || '', attach: l.attach || '' });
+    R.parts.push({ id: uid(), name: l.name, c: cropCanvas(cell.canvas, b.x, b.y, b.w, b.h), x: cell.x + b.x, y: cell.y + b.y, visible: l.visible, bindTo: l.bindTo || '', src: l.id, role: l.role || '', attach: l.attach || '', fresh: record });
     if (record) { pushParts(before); R.dirty = true; }
     return true;
   }
@@ -215,16 +215,23 @@ const Rigger = (() => {
     R.fitSig = partsSig(); R.fitTouched = false;
     return true;
   }
+  /* Luke adds the bones himself (2026-12-21: "stop the auto generate bones thing and I just add the bones"). A new character
+     starts with ONE bone over the drawing (bones are added from a dot or a bone, so there has to be a first one); every part
+     moves with it until a bone is added where that part is drawn (joinNewBone) or picked in the Bones list. Nothing is ever
+     placed or rebuilt by itself; a skeleton that exists is never touched. force = start over with one bone. */
   function ensureSkel(force) {
-    if (usesRoles()) return (force || R.fitSig !== partsSig() || !R.skel || R.skel.tid !== 'built') ? buildSkel() : false;
-    if (R.skel && R.skel.tid === 'built') { R.skel = null; for (const p of R.parts) p.bindTo = ''; } // body parts cleared: back to a ready-made skeleton
-    if (!R.skel) R.skel = Skel.create('person', { x0: 0, y0: 0, x1: R.W, y1: R.H });
-    if (force || (R.fitSig !== partsSig() && !R.fitTouched)) {
-      Skel.autoFit(R.skel, asLayers());
-      R.fitSig = partsSig();
-      return true;
+    if (R.skel && !force) {
+      const root = R.skel.bones[0].id;
+      for (const p of R.parts) if (p.fresh && !p.bindTo) p.bindTo = root; // a part added now moves with the first bone
+      return false;
     }
-    return false;
+    R.skel = Skel.create('free', { x0: 0, y0: 0, x1: R.W, y1: R.H });
+    Skel.autoFit(R.skel, asLayers()); // only puts the one starting bone over the drawing
+    const root = R.skel.bones[0].id;
+    for (const p of R.parts) p.bindTo = root;
+    R.pose = Skel.pose(); R.pins = {}; R.selJoint = null;
+    R.fitSig = partsSig(); R.fitTouched = false;
+    return true;
   }
   const meshOf = (part) => BoneRig.meshFor({ canvas: part.c, x: part.x, y: part.y }, R.skel, R.soft, part.bindTo);
   function bonesOf(part) {
@@ -842,7 +849,7 @@ const Rigger = (() => {
   function sideParts(body) {
     if (R.picking && R.parts.includes(R.picking)) { sidePicker(body, R.picking); return; }
     q('.rg-side-title').textContent = 'Parts';
-    body.append(h('p', { class: 'rg-note' }, 'Pick the layers this character is drawn on, then tap "What is it?" on each one (Left leg, Head, Tail 2...). Every layer gets its own bones from that.'));
+    body.append(h('p', { class: 'rg-note' }, 'Pick the layers this character is drawn on. Then go to step 2 and add the bones.'));
     const list = h('div', { class: 'rg-list' });
     R.parts.slice().reverse().forEach((part) => {
       const i = R.parts.indexOf(part);
@@ -851,8 +858,7 @@ const Rigger = (() => {
       const rowEl = h('div', { class: 'rg-row on', dataset: { part: part.id } },
         grip, pic,
         h('div', { class: 'rg-nm' }, h('input', { value: part.name, maxlength: 28, spellcheck: 'false', 'aria-label': 'Part name', onchange: (e) => { part.name = e.target.value.trim() || part.name; R.dirty = true; } }),
-          h('button', { class: 'rg-role' + (part.role ? ' set' : ''), title: 'What this layer is', onclick: () => { R.picking = part; renderSide(); } }, part.role || 'What is it?'),
-          part.role && R.parts.filter((p) => p.role).length > 1 ? attachSelect(part) : null),
+),
         h('div', { class: 'rg-ud' },
           h('button', { class: 'rg-ib', title: 'Move up (in front)', disabled: i === R.parts.length - 1, onclick: () => mv(i + 1) }, icon('chevron-up')),
           h('button', { class: 'rg-ib', title: 'Move down (behind)', disabled: i === 0, onclick: () => mv(i - 1) }, icon('chevron-down'))),
@@ -887,9 +893,6 @@ const Rigger = (() => {
   };
   function sideFit(body) {
     q('.rg-side-title').textContent = 'Skeleton';
-    const kinds = h('div', { class: 'rg-seg' });
-    if (R.skel.tid === 'built') kinds.append(h('p', { class: 'rg-note' }, 'Built from what you said each layer is (step 1). Every layer moves only with its own bones. Drag the dots to fine-tune.'));
-    else for (const id of ['person', 'quad', 'free']) kinds.append(h('button', { class: R.skel.tid === id ? 'on' : '', onclick: () => setKind(id) }, Bones.Templates[id].name));
     const tools = h('div', { class: 'rg-seg' });
     for (const [id, label] of [['move', 'Move dots'], ['add', 'Add bone'], ['split', 'Split'], ['delete', 'Delete']])
       tools.append(h('button', { class: R.boneTool === id ? 'on' : '', html: SVG['b' + id] + label, onclick: () => { R.boneTool = id; R.selJoint = null; hoverBone = -1; renderSide(); render(); q('.rg-hint').textContent = HINTS['2' + id]; } }));
@@ -906,10 +909,10 @@ const Rigger = (() => {
         ...shown.map((q) => h('button', { class: 'rg-chip' + (movers.includes(q) ? ' on' : ''), onclick: () => toggleMoves(b, q) }, q.name))));
     });
     body.append(...[
-      h('div', { class: 'rg-label' }, 'Kind of skeleton'), kinds,
+      h('p', { class: 'rg-note' }, 'You add the bones. Pick "Add bone", start on a dot or a bone and pull out. A new bone moves the parts drawn where it lies; pick others in the Bones list.'),
       h('div', { class: 'rg-label' }, 'What dragging does'), tools,
       h('p', { class: 'rg-note' }, TOOL_NOTES[R.boneTool]),
-      btn(R.skel.tid === 'built' ? 'Build the bones again' : 'Fit to my drawing again', '', () => { const before = Skel.clone(R.skel); ensureSkel(true); R.fitTouched = false; R.dirty = true; const after = Skel.clone(R.skel); push({ undo: () => { R.skel = Skel.clone(before); }, redo: () => { R.skel = Skel.clone(after); } }); refresh(); toast('Skeleton fitted to your drawing'); }),
+      btn('Start over with one bone', '', () => { const before = Skel.clone(R.skel), binds = R.parts.map((p) => p.bindTo); ensureSkel(true); R.dirty = true; const after = Skel.clone(R.skel), bindsAfter = R.parts.map((p) => p.bindTo), set = (l) => R.parts.forEach((p, i) => { if (i < l.length) p.bindTo = l[i]; }); push({ undo: () => { R.skel = Skel.clone(before); set(binds); }, redo: () => { R.skel = Skel.clone(after); set(bindsAfter); } }); refresh(); toast('Back to one bone. Undo brings your bones back.'); }),
       R.skel.tid === 'person' ? toggle('Move left and right dots together', R.mirror, (v) => { R.mirror = v; }) : null,
       toggle('Show what moves with what (colors)', R.tint, (v) => { R.tint = v; render(); }),
       bones,
@@ -957,7 +960,7 @@ const Rigger = (() => {
         h('option', { value: '' }, 'Bends with its bones (auto)'), ...T().bones.map((b) => h('option', { value: b.id }, 'Stuck to: ' + b.name)));
       sel.value = part.bindTo || '';
       list.append(h('div', { class: 'rg-row' }, thumb(part.c), h('div', { class: 'rg-nm' }, h('b', null, part.name),
-        R.skel.tid === 'built' ? h('small', null, (part.role || 'Other') + ': ' + partInfo(part)) : sel)));
+        R.skel.tid === 'built' ? h('small', null, (part.role || 'Other') + ': ' + partInfo(part)) : R.skel.tid === 'free' ? h('small', null, partInfo(part)) : sel)));
     }
     body.append(list, h('p', { class: 'rg-note' }, 'This is only a test. Press Done, then pose the character on your frames with the Rig tool.'),
       btn('Something bends wrong? Fix the skeleton', '', () => go(2)));
@@ -978,9 +981,7 @@ const Rigger = (() => {
     stopMove();
     if (n > 1 && !R.parts.some((p) => p.visible !== false)) { toast('Add at least one part first'); n = 1; }
     if (n > 1) {
-      const changed = R.skel && R.fitSig !== partsSig() && R.fitTouched;
-      if (ensureSkel(false) && R.step === 1) toast('Skeleton placed on your character. Check the dots.');
-      if (changed && n === 2) toast('The parts changed. If the dots are off, tap "Fit to my drawing again".', 3600);
+      if (ensureSkel(false) && R.step === 1) toast('Here is your first bone. Pick "Add bone" and pull out from its dots to add more.', 4000);
     }
     R.step = n;
     root.querySelectorAll('.rg-step').forEach((b) => b.classList.toggle('on', +b.dataset.step === n));

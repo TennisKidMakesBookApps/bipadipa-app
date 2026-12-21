@@ -717,7 +717,7 @@ if (/^https?:/.test(location.protocol)) {
 }
 
 /* Shown under "Your animations", so a screenshot tells which copy of the app the iPad runs. Change it with every update. */
-const APP_VERSION = '2026-12-20';
+const APP_VERSION = '2026-12-21';
 /* ---------- start ---------- */
 function boot() {
   try { bootApp(); window.__booted = true; }
