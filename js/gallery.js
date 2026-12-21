@@ -63,12 +63,16 @@ const Gallery = {
         h('h1', { id: 'studio-title' }, 'Your animations'),
         h('p', null, 'Your projects save automatically as you draw.'),
         h('p', { class: 'studio-version' }, 'Version ' + APP_VERSION),
+        // iPad and PC keep the same animations (animsync.js); the key is the photo library's
+        Pictures.key() ? h('p', { class: 'studio-sync' + (AnimSync.failed ? ' bad' : ''), onclick: () => Pictures.setup() }, AnimSync.state || 'Animations sync with your other devices')
+          : h('button', { class: 'studio-sync-btn', onclick: () => Pictures.setup() }, 'Sync animations with iPad and PC'),
         h('div', { class: 'studio-actions' },
           h('button', { class: 'studio-new g-new', onclick: () => this.newProject() }, icon('plus'), 'New animation'),
           h('button', { class: 'studio-import', title: 'Open a .bipa project file', onclick: () => this.importFile() }, icon('folder'), 'Open project'))),
       flipbookArt());
     const projects = h('section', { class: 'studio-projects', 'aria-labelledby': 'studio-recent' });
     gallery.replaceChildren(header, h('main', { class: 'studio-content' }, intro, projects));
+    if (!this.syncing && !AnimSync.busy) { this.syncing = true; setTimeout(() => { this.syncing = false; AnimSync.sync(); }, 300); }
     let list = [];
     try { list = await DB.listIndex(); }
     catch (e) {

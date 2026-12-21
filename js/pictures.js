@@ -317,10 +317,10 @@ const Pictures = {
   },
   setup() {
     if (this.key()) {
-      UI.modal({ title: 'Sync settings', body: h('p', null, 'This device shares your photo library with your other devices. If you turn it off, the pictures here stay, but changes are not shared any more.'), buttons: [
+      UI.modal({ title: 'Sync settings', body: h('p', null, 'This device shares your photo library and your animations with your other devices. If you turn it off, everything here stays, but changes are not shared any more.'), buttons: [
         { label: 'Turn off', danger: true, onClick: () => { localStorage.removeItem(this.KEY); this.say(''); this.draw(); } },
         { label: 'Put in a new key', onClick: () => { setTimeout(() => this.askKey(), 0); } },
-        { label: 'Sync now', primary: true, onClick: () => { this.sync(); } }] });
+        { label: 'Sync now', primary: true, onClick: () => { this.sync(); AnimSync.sync(); } }] });
     } else this.askKey();
   },
   askKey() {
@@ -332,8 +332,8 @@ const Pictures = {
       if (!/^[\x21-\x7e]+$/.test(key)) { note.classList.add('bad'); note.textContent = "That doesn't look like a key. Copy it again."; return false; }
       note.classList.remove('bad'); note.textContent = 'Checking…';
       try { await this.connect(key); } catch (e) { note.classList.add('bad'); note.textContent = e.status === 0 ? 'No internet. Try again when you are online.' : e.message; return false; }
-      UI.toast('Connected. Your pictures are syncing.');
-      this.draw(); this.sync();
+      UI.toast('Connected. Your pictures and animations are syncing.');
+      this.draw(); this.sync(); AnimSync.sync();
       return true;
     };
     const m = UI.modal({ title: 'Sync iPad and PC', body: h('div', { class: 'pics-key' },

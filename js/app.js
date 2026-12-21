@@ -717,7 +717,7 @@ if (/^https?:/.test(location.protocol)) {
 }
 
 /* Shown under "Your animations", so a screenshot tells which copy of the app the iPad runs. Change it with every update. */
-const APP_VERSION = '2026-12-21';
+const APP_VERSION = '2026-12-21b';
 /* ---------- start ---------- */
 function boot() {
   try { bootApp(); window.__booted = true; }
@@ -735,6 +735,7 @@ function bootApp() {
   Timeline.init();
   Reference.init();
   Pictures.init();
+  AnimSync.init();
   Editor.init();
   const firstScreen = DesktopUpdates.start() || Gallery.show();
   const bootstrap = window.BipaUpdates;
@@ -746,7 +747,7 @@ function bootApp() {
    still missing, the problem box (index.html) says which, and the app starts as far as it can. */
 const PARTS = ['Icons', 'GIFEncoder', 'ZipKit', 'encodeWAV', 'SFX', 'Prefs', 'Modes', 'DB', 'Doc', 'Render', 'BRUSH_TYPES', 'Joins', 'Fill',
   'Stage', 'Selection', 'Tools', 'Ruler', 'Rig', 'Bones', 'Skel', 'Bind', 'MeshDraw', 'BoneRig', 'Rigger', 'Reference', 'UI', 'ColorPicker',
-  'LayersPanel', 'AudioEngine', 'Player', 'Timeline', 'Exporter', 'Importer', 'Pictures', 'Gallery', 'DesktopUpdates', 'Inbetween', 'Tween',
+  'LayersPanel', 'AudioEngine', 'Player', 'Timeline', 'Exporter', 'Importer', 'Pictures', 'Gallery', 'AnimSync', 'DesktopUpdates', 'Inbetween', 'Tween',
   'Looks', 'Characters', 'SideBar', 'MiniBar', 'Mega', 'MegaFx', 'MegaPlus', 'MegaMarkers', 'MegaChannels', 'MegaNetwork', 'MegaTemplates',
   'MegaContour', 'MegaVector', 'MegaDeform', 'MegaCamera', 'MegaPanel', 'Gate', 'Editor'];
 async function loadFresh(missing) {

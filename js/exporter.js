@@ -312,6 +312,19 @@ const Exporter = {
   async saveProjectFile(pid) {
     const prog = UI.progress('Saving project file');
     try {
+      const blob = await this.projectBlob(pid, prog);
+      if (!blob) return;
+      prog.close();
+      downloadBlob(blob, safeName((await DB.get('index', pid))?.name || 'Animation') + '.bipa');
+      UI.toast('Project file saved');
+    } catch (err) {
+      prog.close();
+      UI.alert('Could not save the project file', err.message);
+    }
+  },
+  /* A project as a .bipa file (Blob), straight from storage. Also used to sync the iPad and the PC (animsync.js). */
+  async projectBlob(pid, prog = null) {
+    {
       const { meta, cells, audio } = await DB.loadProject(pid);
       const zw = new ZipKit.Writer();
       const m = { ...meta, bg: { ...meta.bg, blob: null, hasImage: !!meta.bg.blob } };
@@ -323,31 +336,30 @@ const Exporter = {
         if (!used.has(id)) continue;
         pos[id] = { x: rec.x, y: rec.y };
         await zw.add('cells/' + id + '.png', rec.blob);
-        if (++i % 20 === 0) prog.set(i / cells.size);
-        if (prog.cancelled) return;
+        if (prog && ++i % 20 === 0) prog.set(i / cells.size);
+        if (prog && prog.cancelled) return null;
       }
       for (const [id, rec] of audio) {
         snd[id] = { name: rec.name, mime: rec.mime };
         await zw.add('audio/' + id, rec.bytes, { compress: true });
       }
       if (meta.bg.blob) await zw.add('background', meta.bg.blob);
+      const thumb = await DB.getThumb(pid).catch(() => null);
+      if (thumb) await zw.add('thumb.png', thumb);
       await zw.add('project.json', JSON.stringify({ format: 'bipadipa-project', version: 1, meta: m, cells: pos, audio: snd }), { compress: true });
-      const blob = await zw.finish();
-      prog.close();
-      downloadBlob(blob, safeName(meta.name) + '.bipa');
-      UI.toast('Project file saved');
-    } catch (err) {
-      prog.close();
-      UI.alert('Could not save the project file', err.message);
+      return zw.finish();
     }
   },
-  async openProjectFile(file) {
+  openProjectFile(file) { return this.readProjectFile(file); },
+  /* keepId: put it in as that project (replacing it), keeping when it was last changed: a synced copy (animsync.js). */
+  async readProjectFile(file, keepId = null) {
     const zr = await ZipKit.Reader.open(file);
     if (!zr.has('project.json')) throw new Error('This is not a BipaDipa project file');
     const data = JSON.parse(await zr.read('project.json', 'text'));
     if (data.format !== 'bipadipa-project') throw new Error('This is not a BipaDipa project file');
-    const nid = uid(), meta = data.meta, now = Date.now();
-    meta.id = nid; meta.modified = now;
+    const nid = keepId || uid(), meta = data.meta, now = Date.now();
+    meta.id = nid;
+    if (!keepId || !meta.modified) meta.modified = now;
     meta.bg.blob = meta.bg.hasImage && zr.has('background') ? await zr.read('background', 'blob') : null;
     delete meta.bg.hasImage;
     const cells = [];
@@ -359,8 +371,10 @@ const Exporter = {
     }
     const audio = [];
     for (const id in data.audio) if (zr.has('audio/' + id)) audio.push([id, { ...data.audio[id], bytes: await zr.read('audio/' + id, 'arraybuffer') }]);
-    const index = { id: nid, name: meta.name, width: meta.width, height: meta.height, fps: meta.fps, mode: meta.mode || null, frames: meta.frames.length, created: meta.created || now, modified: now };
-    await DB.saveProject(nid, { index, meta, cells, audio });
+    const index = { id: nid, name: meta.name, width: meta.width, height: meta.height, fps: meta.fps, mode: meta.mode || null, frames: meta.frames.length, created: meta.created || now, modified: meta.modified, character: !!meta.character };
+    const thumb = zr.has('thumb.png') ? new Blob([await zr.read('thumb.png', 'arraybuffer')], { type: 'image/png' }) : null;
+    if (keepId) await DB.deleteProject(keepId); // the old drawings of it go
+    await DB.saveProject(nid, { index, meta, cells, audio, thumb });
     return nid;
   },
 };

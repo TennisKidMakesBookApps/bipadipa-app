@@ -108,6 +108,7 @@ const DB = (() => {
     const [idx, meta] = await Promise.all([get('index', pid), get('projects', pid)]);
     if (!idx || !meta) return;
     idx.name = meta.name = name;
+    idx.modified = meta.modified = Date.now(); // a new name is a change: it syncs to the other devices
     await run(['index', 'projects'], 'readwrite', (tx) => { tx.objectStore('index').put(idx, pid); tx.objectStore('projects').put(meta, pid); });
   }
 
