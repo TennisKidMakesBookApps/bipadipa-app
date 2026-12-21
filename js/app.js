@@ -272,6 +272,7 @@ const Editor = {
       prog.close();
       this.start(p, meta.fi || 0, meta.li || 0);
       if (renamed) Doc.markDirty();
+      requestAnimationFrame(() => { if (Doc.p === p) Rigger.restore(meta.modified || 0); }); // an unfinished character comes back
       Doc.trimEmptyEnd();
       DB.getThumb(id).then(async (t) => { if (!t && Doc.p === p) await DB.putThumb(id, await Render.projectThumb()); }).catch(() => {});
     } catch (e) {
@@ -717,7 +718,7 @@ if (/^https?:/.test(location.protocol)) {
 }
 
 /* Shown under "Your animations", so a screenshot tells which copy of the app the iPad runs. Change it with every update. */
-const APP_VERSION = '2026-12-21b';
+const APP_VERSION = '2026-12-21c';
 /* ---------- start ---------- */
 function boot() {
   try { bootApp(); window.__booted = true; }

@@ -123,7 +123,51 @@ const Rigger = (() => {
     fitView();
     go(editing ? 2 : 1);
     syncUndo();
+    clearInterval(draftT); draftT = setInterval(saveDraft, 2000);
   }
+
+  /* ---------- the unfinished character is kept (Luke, 2026-12-21: "when I leave the app it does not save the guy I made, the bones disappear") ----------
+     Nothing made in the Rigger is in the animation until Done, and leaving the app (the iPad may end the page) lost it all.
+     So while it is open, what he did is kept in localStorage every 2 s and when the app is left; opening that animation
+     again brings the Rigger back where he was (Editor.open → restore). Done or Leave throws it away. */
+  const DRAFT = 'bipadipa-rig-draft';
+  let draftT = 0;
+  function saveDraft() {
+    if (!R || !R.dirty || !Doc.p) return;
+    try {
+      localStorage.setItem(DRAFT, JSON.stringify({ pid: Doc.p.id, at: Date.now(), group: R.group ? R.group.id : null,
+        frame: Doc.p.frames.indexOf(R.frame), name: R.name, soft: R.soft, step: R.step, skel: R.skel ? Skel.clone(R.skel) : null,
+        parts: R.parts.map((p) => ({ src: p.src, name: p.name, visible: p.visible, bindTo: p.bindTo || '', role: p.role || '', attach: p.attach || '' })) }));
+    } catch (e) { console.warn('The unfinished character could not be kept', e); }
+  }
+  function dropDraft() { clearInterval(draftT); draftT = 0; try { localStorage.removeItem(DRAFT); } catch (_) {} }
+  function restore(savedAt = 0) {
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(DRAFT) || 'null'); } catch (_) {}
+    if (!d || !Doc.p || d.pid !== Doc.p.id || R) return false;
+    const layer = (id) => Doc.p.layers.find((l) => l.id === id);
+    const group = d.group ? layer(d.group) : null;
+    // after Done or Leave the animation changed later than the draft (Done itself is a change): an old draft never comes back
+    if (Date.now() - d.at > 30 * 86400000 || (d.group && !group) || savedAt > d.at) { dropDraft(); return false; }
+    if (d.frame >= 0 && d.frame < Doc.p.frames.length) Doc.fi = d.frame;
+    open(group);
+    R.parts = [];
+    for (const dp of d.parts || []) {
+      const l = layer(dp.src);
+      if (l && l.kind !== 'group' && addPart(l, false)) Object.assign(R.parts[R.parts.length - 1], { name: dp.name, visible: dp.visible, bindTo: dp.bindTo, role: dp.role, attach: dp.attach });
+    }
+    if (!R.parts.length) { close(); return false; }
+    if (d.skel) R.skel = Skel.clone(d.skel);
+    if (R.skel) cleanBindTo();
+    R.name = d.name || R.name; q('.rg-name').value = R.name;
+    R.soft = d.soft != null ? d.soft : R.soft;
+    R.fitSig = partsSig(); R.fitTouched = true; R.dirty = true;
+    go(R.skel ? clamp(d.step || 2, 1, 3) : 1);
+    toast('Your character is back where you left it. Press Done to put it in.', 4200);
+    return true;
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveDraft(); });
+  window.addEventListener('pagehide', () => saveDraft());
   function looksLikeBackground(l) {
     if (/back ?ground|^bg\b|sky|scene|floor|ground|wall|room/i.test(l.name)) return true;
     const c = Doc.shownCell(Doc.frame, l), b = c && c.canvas && trimBounds(c.canvas);
@@ -134,6 +178,7 @@ const Rigger = (() => {
     close();
   }
   function close() {
+    dropDraft();
     stopMove();
     R = null; act = null;
     root.classList.add('hidden');
@@ -173,6 +218,7 @@ const Rigger = (() => {
       kids.forEach((l) => { const pt = parts.find((q) => q.src === l.id); l.name = pt.name; l.visible = pt.visible !== false; l.bindTo = pt.bindTo || ''; l.role = pt.role || ''; l.attach = pt.attach || ''; });
       Doc.li = p.layers.indexOf(g);
     });
+    Saver.save(); // into the animation at once, before he can leave the app
     close();
     Rig.sel = null;
     Tools.set('rig');
@@ -990,5 +1036,5 @@ const Rigger = (() => {
     renderSide(); render();
   }
 
-  return { open, pick, close, cancel, commit, isOpen: () => !!R, state: () => R, go, setKind, playMove, stopMove, MOVES };
+  return { open, pick, close, cancel, commit, restore, isOpen: () => !!R, state: () => R, go, setKind, playMove, stopMove, MOVES };
 })();
