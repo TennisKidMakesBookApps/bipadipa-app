@@ -226,6 +226,19 @@ const Doc = {
       this.p.layers.splice(this.p.layers.indexOf(g), 1);
     });
   },
+  /* A character back to plain layers (Luke, 2026-12-21: "disassemble"): its layers leave the character's group, the group
+     with its bones and poses is deleted, and the layers forget which bones moved them. They show their drawings as drawn. */
+  disassemble(g) {
+    const parts = this.partsOf(g), first = this.childrenOf(g)[0];
+    this.change('Disassemble character', () => {
+      for (const l of parts) { l.bindTo = ''; l.role = ''; l.attach = ''; }
+      for (const l of this.childrenOf(g)) { if (g.parent) l.parent = g.parent; else delete l.parent; }
+      this.p.layers.splice(this.p.layers.indexOf(g), 1);
+      if (first) this.li = this.p.layers.indexOf(first);
+    });
+    if (typeof Rig !== 'undefined') Rig.sel = null;
+    UI.toast('"' + g.name + '" is separate layers again. Undo puts the character back.', 3200);
+  },
   /* Move a layer (or a group, with all inside it) into group g, on top; or out of its group (g = null). */
   setGroup(l, g) {
     if (g && (g === l || this.isUnder(g, l))) { UI.toast('A group can’t go inside itself'); return; }

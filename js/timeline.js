@@ -322,11 +322,12 @@ const Timeline = {
     this.visibleRows = new Set();
     this.layerRows = Doc.p.layers.map((layer, li) => {
       let tag = null;
-      const select = h('button', { class: 'tl-layer-select', onclick: () => {
+      const select = h('button', { class: 'tl-layer-select', onclick: (e) => {
         if (performance.now() - (this.swallowAt || 0) < 450) return; // the end of a hold or a drag
         Player.stop();
         if (this.pick) { Tween.touchName(layer); return; } // Between: a layer's name picks it too
         Doc.go(Doc.fi, li);
+        if (UI.twice('layer:' + layer.id)) LayersPanel.actions(e.currentTarget, layer); // double-tap: its menu (Luke, 2026-12-21)
       } });
       const visibility = h('button', { class: 'tl-layer-visibility', onclick: () => { Doc.layerProp(layer, 'visible', !layer.visible); } });
       const actions = h('button', { class: 'tl-layer-actions', 'aria-haspopup': 'menu', title: 'Tap: layer menu. Hold and drag: move the layer up or down', onclick: e => {

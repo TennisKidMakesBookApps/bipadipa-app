@@ -73,7 +73,7 @@ const MiniBar = {
         const i = Doc.p.layers.indexOf(l), on = l === Doc.layer;
         const row = h('div', { class: 'mb-lrow' + (on ? ' on' : '') + (l.visible ? '' : ' off') },
           h('button', { class: 'mb-licon', title: 'Layer actions', onclick: (e) => { Doc.go(Doc.fi, i); LayersPanel.actions(e.currentTarget, l); } }, icon(l.kind === 'group' ? 'folder' : 'layers')),
-          h('button', { class: 'mb-lpick', onclick: () => { Doc.go(Doc.fi, i); fill(); } }, LayerCards.card(l, Doc.frame), h('span', null, l.name)),
+          h('button', { class: 'mb-lpick', onclick: (e) => { Doc.go(Doc.fi, i); if (UI.twice('layer:' + l.id)) { LayersPanel.actions(e.currentTarget, l); return; } fill(); } }, LayerCards.card(l, Doc.frame), h('span', null, l.name)),
           h('button', { class: 'mb-leye', title: l.visible ? 'Hide' : 'Show', onclick: () => { Doc.layerProp(l, 'visible', !l.visible); fill(); } }, icon(l.visible ? 'eye' : 'eye-off')));
         return row;
       }), h('button', { class: 'mb-ladd', title: 'New layer', onclick: () => { Doc.addLayer(); fill(); } }, icon('plus')));

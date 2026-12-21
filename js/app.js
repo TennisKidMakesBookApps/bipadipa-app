@@ -45,6 +45,8 @@ const Editor = {
       const btn = h('button', { class: 'tool', dataset: { tool: id }, title: `${t.name} (${t.key.toUpperCase()})`, 'aria-label': t.name,
         onclick: () => {
           if (performance.now() - (UI.heldAt || 0) < 900) return; // the tap that ends a hold (settings opened)
+          // double-tap: the tool stays picked and its full settings open (Luke, 2026-12-21), like touch and hold
+          if (UI.twice('tool:' + id)) { Tools.set(id); this.toggleOptions(true); return; }
           // tapping the picked tool again deselects it: nothing picked, nothing highlighted (Luke, 2026-12-07)
           if (Tools.id === id) { Tools.none(); return; }
           Tools.set(id);
@@ -718,7 +720,7 @@ if (/^https?:/.test(location.protocol)) {
 }
 
 /* Shown under "Your animations", so a screenshot tells which copy of the app the iPad runs. Change it with every update. */
-const APP_VERSION = '2026-12-21c';
+const APP_VERSION = '2026-12-21d';
 /* ---------- start ---------- */
 function boot() {
   try { bootApp(); window.__booted = true; }

@@ -98,7 +98,9 @@ const LayersPanel = {
     if (l.kind === 'group') {
       if (BoneRig.is(l.rig)) items.push({ label: 'Open in the Character Rigger', icon: 'edit', onClick: onLayer(() => Rigger.open(l)) });
       else if (!Doc.riggedGroupOf(l)) items.push({ label: 'Rig this group (Character Rigger)', icon: 'figure', disabled: !Doc.partsOf(l).length, onClick: onLayer(() => Rigger.open(l)) });
-      items.push({ label: l.rig ? 'Ungroup (the rig is removed)' : 'Ungroup', icon: 'layers', onClick: onLayer(() => Doc.ungroup(l)) });
+      // a character: Disassemble = its layers back to separate layers, its bones and poses deleted (Luke, 2026-12-21)
+      if (BoneRig.is(l.rig)) items.push({ label: 'Disassemble (separate layers, bones deleted)', icon: 'layers', onClick: onLayer(() => Doc.disassemble(l)) });
+      else items.push({ label: l.rig ? 'Ungroup (the rig is removed)' : 'Ungroup', icon: 'layers', onClick: onLayer(() => Doc.ungroup(l)) });
     } else if (l.rig) return items; // an older one-layer character
     const g = Doc.groupOf(l);
     if (g) items.push({ label: `Take out of "${g.name}"`, icon: 'arrow-up', onClick: onLayer(() => Doc.setGroup(l, null)) });

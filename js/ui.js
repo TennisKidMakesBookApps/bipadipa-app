@@ -1,6 +1,13 @@
 'use strict';
 /* Reusable interface pieces: toast, modal dialogs, menus, popovers, progress, small controls. */
 const UI = {
+  /* True on a second tap of the same thing within 350 ms: a double tap (Safari on the iPad doesn't send dblclick for buttons
+     reliably). Used for: double-tap a layer = its menu, double-tap a tool = its full settings (Luke, 2026-12-21). */
+  twice(key) {
+    const now = performance.now(), hit = !!this.lastTap && this.lastTap.key === key && now - this.lastTap.t < 350;
+    this.lastTap = hit ? null : { key, t: now };
+    return hit;
+  },
   toast(msg, ms = 2200) {
     let t = $('#toast');
     if (!t) { t = h('div', { id: 'toast', role: 'status' }); document.body.append(t); }
