@@ -350,7 +350,61 @@ const Exporter = {
       return zw.finish();
     }
   },
-  openProjectFile(file) { return this.readProjectFile(file); },
+  /* A project file, or a backup of all of them (backupAll): a backup puts back every animation this device doesn't have
+     (by id; ones it has are left alone) and returns null. */
+  async openProjectFile(file) {
+    const zr = await ZipKit.Reader.open(file);
+    if (zr.has('bipadipa-backup.json')) return this.restoreBackup(zr);
+    return this.readProjectFile(file);
+  },
+  /* Every animation and character on this device in one file (Luke, 2026-12-23, after losing 8 hours: a copy outside the
+     app and outside GitHub). On the iPad it goes to the share sheet (Save to Files); Open project reads it back. */
+  BACKED_UP: 'bipadipa-last-backup',
+  async backupAll() {
+    const list = await DB.listIndex();
+    if (!list.length) { UI.toast('There is nothing to back up yet'); return; }
+    if (Doc.p) await Saver.save();
+    const prog = UI.progress('Backing up your animations');
+    try {
+      const zw = new ZipKit.Writer(), names = new Set();
+      let i = 0;
+      for (const it of list) {
+        if (prog.cancelled) { prog.close(); return; }
+        prog.set(i / list.length, `${++i} of ${list.length}: ${it.name}`);
+        const blob = await this.projectBlob(it.id);
+        if (!blob) continue;
+        let n = safeName(it.name) + (it.character ? ' (character)' : '');
+        while (names.has(n)) n += ' 2';
+        names.add(n);
+        await zw.add('animations/' + n + '.bipa', blob);
+      }
+      await zw.add('bipadipa-backup.json', JSON.stringify({ format: 'bipadipa-backup', version: 1, made: new Date().toISOString(), app: APP_VERSION, count: names.size }));
+      const out = await zw.finish();
+      prog.close();
+      try { localStorage.setItem(this.BACKED_UP, String(Date.now())); } catch (_) {}
+      const d = new Date(), two = (v) => String(v).padStart(2, '0');
+      downloadBlob(out, `BipaDipa backup ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}.zip`);
+      if (!Doc.p && !$('#gallery').classList.contains('hidden')) Gallery.show();
+    } catch (e) { prog.close(); console.error(e); UI.alert('The backup could not be made', e.message); }
+  },
+  async restoreBackup(zr) {
+    const have = new Set((await DB.listIndex()).map((it) => it.id));
+    let added = 0, there = 0, bad = 0;
+    for (const name of zr.list()) {
+      if (!/\.bipa$/i.test(name)) continue;
+      try {
+        const blob = await zr.read(name, 'blob');
+        const inner = await ZipKit.Reader.open(blob);
+        const id = JSON.parse(await inner.read('project.json', 'text')).meta.id || null;
+        if (id && have.has(id)) { there++; continue; }
+        await this.readProjectFile(blob, id);
+        added++;
+      } catch (e) { console.warn('A file in the backup could not be read', name, e); bad++; }
+    }
+    UI.toast(`From the backup: ${added} put back${there ? ', ' + there + ' already here' : ''}${bad ? ', ' + bad + ' could not be read' : ''}.`, 5000);
+    if (!Doc.p) Gallery.show();
+    return null;
+  },
   /* keepId: put it in as that project (replacing it), keeping when it was last changed: a synced copy (animsync.js). */
   async readProjectFile(file, keepId = null) {
     const zr = await ZipKit.Reader.open(file);

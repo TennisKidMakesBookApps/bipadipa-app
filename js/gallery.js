@@ -73,7 +73,12 @@ const Gallery = {
           : h('button', { class: 'studio-sync-btn', onclick: () => Pictures.setup() }, 'Sync animations with iPad and PC'),
         h('div', { class: 'studio-actions' },
           h('button', { class: 'studio-new g-new', onclick: () => this.newProject() }, icon('plus'), 'New animation'),
-          h('button', { class: 'studio-import', title: 'Open a .bipa project file', onclick: () => this.importFile() }, icon('folder'), 'Open project'))),
+          h('button', { class: 'studio-import', title: 'Open a .bipa project file or a backup', onclick: () => this.importFile() }, icon('folder'), 'Open project'),
+          h('button', { class: 'studio-import studio-backup', title: 'Save every animation in one file (put it in Files or on the PC)', onclick: () => Exporter.backupAll() }, icon('download'), 'Back up all')),
+        (() => { // when the last backup was made on this device
+          const t = +localStorage.getItem(Exporter.BACKED_UP) || 0, days = t ? Math.floor((Date.now() - t) / 86400000) : -1;
+          return h('p', { class: 'studio-version' + (days < 0 || days >= 3 ? ' studio-saveproblem' : '') }, t ? 'Last backup: ' + fmtDate(t) : 'No backup on this device yet: tap Back up all and save it to Files');
+        })()),
       flipbookArt());
     const projects = h('section', { class: 'studio-projects', 'aria-labelledby': 'studio-recent' });
     gallery.replaceChildren(header, h('main', { class: 'studio-content' }, intro, projects));
@@ -152,10 +157,11 @@ const Gallery = {
     this.adding = false;
   },
   async importFile() {
-    const [file] = await pickFiles('.bipa,application/zip');
+    const [file] = await pickFiles('.bipa,.zip,application/zip');
     if (!file) return;
     try {
       const id = await Exporter.openProjectFile(file);
+      if (!id) return; // a backup of all animations: they are in the list now
       UI.toast('Project opened');
       Editor.open(id);
     } catch (e) { UI.alert('Could not open that file', e.message); }

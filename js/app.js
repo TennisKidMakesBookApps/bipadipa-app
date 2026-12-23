@@ -690,8 +690,8 @@ async function importDroppedFile(e) {
   const f = e.dataTransfer && e.dataTransfer.files[0];
   if (!f) return;
   const inEditor = !$('#editor').classList.contains('hidden') && Doc.p;
-  if (/\.bipa$/i.test(f.name)) {
-    try { const id = await Exporter.openProjectFile(f); if (inEditor && !await Editor.close()) return; Editor.open(id); } catch (err) { UI.alert('Could not open that file', err.message); }
+  if (/\.bipa$|^BipaDipa backup.*\.zip$/i.test(f.name)) {
+    try { const id = await Exporter.openProjectFile(f); if (!id) return; if (inEditor && !await Editor.close()) return; Editor.open(id); } catch (err) { UI.alert('Could not open that file', err.message); }
     return;
   }
   if (!inEditor) return;
@@ -720,7 +720,7 @@ if (/^https?:/.test(location.protocol)) {
 }
 
 /* Shown under "Your animations", so a screenshot tells which copy of the app the iPad runs. Change it with every update. */
-const APP_VERSION = '2026-12-23a';
+const APP_VERSION = '2026-12-23b';
 /* ---------- start ---------- */
 function boot() {
   try { bootApp(); window.__booted = true; }
