@@ -78,6 +78,14 @@ function cropCanvas(src, x, y, w, hgt) {
 function canvasToBlob(c, type = 'image/png', quality) {
   return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not encode the image'))), type, quality));
 }
+/* A stored drawing: a PNG blob, or raw pixels (kept when the iPad had no memory to make a PNG, Saver.encode). */
+async function recToCanvas(rec) {
+  if (rec.blob) return blobToCanvas(rec.blob);
+  if (!rec.raw) throw new Error('This drawing was not saved');
+  const c = createCanvas(rec.w, rec.h);
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rec.raw), rec.w, rec.h), 0, 0);
+  return c;
+}
 async function blobToCanvas(blob) {
   const bmp = await createImageBitmap(blob);
   const c = createCanvas(bmp.width, bmp.height);

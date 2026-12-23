@@ -439,3 +439,9 @@ html.lefty #sidebar { right: auto; left: 0; }
 /* Between: which layers */
 .tl-layer-cell.tw-on { outline: 3px solid var(--flag); outline-offset: -3px; z-index: 3; }
 .tween-hint button:disabled { opacity: .4; }
+
+/* Saver.alarm: work is not being saved (stays until a save works). Taps pass through to the bar under it. */
+#save-alarm { position: fixed; top: 0; left: 50%; transform: translateX(-50%); z-index: 100000; max-width: min(92vw, 760px);
+  background: #c62828; color: #fff; font-weight: 700; font-size: 15px; line-height: 1.35; padding: 10px 16px;
+  border-radius: 0 0 12px 12px; box-shadow: 0 4px 18px rgba(0,0,0,.35); pointer-events: none; text-align: center; }
+#save-alarm.hidden { display: none; }

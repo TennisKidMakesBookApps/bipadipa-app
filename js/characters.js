@@ -257,7 +257,7 @@ const Characters = {
     const { meta, cells } = await DB.loadProject(id);
     const pics = new Map();
     for (const [cid, rec] of cells) {
-      try { pics.set(cid, { canvas: await blobToCanvas(rec.blob), x: rec.x, y: rec.y }); } catch (e) { console.warn('A drawing of the character was skipped', e); }
+      try { pics.set(cid, { canvas: await recToCanvas(rec), x: rec.x, y: rec.y }); } catch (e) { console.warn('A drawing of the character was skipped', e); }
     }
     const layers = [];
     for (const l of meta.layers) {

@@ -248,7 +248,7 @@ const Editor = {
       // A drawing stretched over several frames is stored once; those frames share one Cell again.
       const shared = new Map();
       const cellFor = (cid, rec) => {
-        if (!shared.has(cid)) shared.set(cid, blobToCanvas(rec.blob).then((c) => {
+        if (!shared.has(cid)) shared.set(cid, recToCanvas(rec).then((c) => {
           const cell = new Cell(c, rec.x, rec.y, cid);
           cell.saved = cell.version;
           return MegaVector.restore(cell, meta.vectorCells?.[cid]);
@@ -720,7 +720,7 @@ if (/^https?:/.test(location.protocol)) {
 }
 
 /* Shown under "Your animations", so a screenshot tells which copy of the app the iPad runs. Change it with every update. */
-const APP_VERSION = '2026-12-21d';
+const APP_VERSION = '2026-12-23a';
 /* ---------- start ---------- */
 function boot() {
   try { bootApp(); window.__booted = true; }

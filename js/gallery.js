@@ -63,6 +63,11 @@ const Gallery = {
         h('h1', { id: 'studio-title' }, 'Your animations'),
         h('p', null, 'Your projects save automatically as you draw.'),
         h('p', { class: 'studio-version' }, 'Version ' + APP_VERSION),
+        (() => { // the last save problem of the past week, so it can be found out (Saver.log)
+          let a = []; try { a = JSON.parse(localStorage.getItem(Saver.PROBLEMS) || '[]'); } catch (_) {}
+          const last = a[a.length - 1];
+          return last && Date.now() - Date.parse(last.t) < 7 * 86400000 ? h('p', { class: 'studio-version studio-saveproblem' }, 'Last save problem: ' + new Date(last.t).toLocaleString() + ': ' + last.msg) : null;
+        })(),
         // iPad and PC keep the same animations (animsync.js); the key is the photo library's
         Pictures.key() ? h('p', { class: 'studio-sync' + (AnimSync.failed ? ' bad' : ''), onclick: () => Pictures.setup() }, AnimSync.state || 'Animations sync with your other devices')
           : h('button', { class: 'studio-sync-btn', onclick: () => Pictures.setup() }, 'Sync animations with iPad and PC'),

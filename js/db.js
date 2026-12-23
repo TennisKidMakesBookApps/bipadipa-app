@@ -130,8 +130,14 @@ const DB = (() => {
 })();
 
 /* Autosave: writes changed drawings a moment after you stop, and always before leaving the editor. */
+/* 2026-12-23 (Luke lost 8 hours on the iPad: the animation opened as it was hours before). Saving was all or nothing: one
+   drawing the iPad could not turn into a PNG (it runs short of canvas memory after hours of frames) made every save fail,
+   with only a 5-second message. Now: a drawing that can't be a PNG is kept as raw pixels (recToCanvas reads both), one that
+   can't be read at all is skipped while everything else is saved, a lasso left floating no longer stops saving (the
+   drawing is saved as it was before the lift), and while anything is not saved a red bar stays on screen. */
 const Saver = {
-  timer: 0, busy: null, savedAudio: new Set(), failed: false,
+  timer: 0, busy: null, savedAudio: new Set(), failed: false, waitedAt: 0, retry: 0,
+  PROBLEMS: 'bipadipa-save-problems',
 
   schedule() {
     clearTimeout(this.timer);
@@ -149,25 +155,40 @@ const Saver = {
   async _flush() {
     try {
       while (Doc.p && Doc.dirty) {
-        if (Selection.floating || Tools.strokeActive) { this.schedule(); return false; }
-        clearTimeout(this.timer);
+        // a line being drawn is waited for, a few seconds at most (a lost pen lift must never stop saving)
+        if (Tools.strokeActive) {
+          if (!this.waitedAt) this.waitedAt = Date.now();
+          if (Date.now() - this.waitedAt < 8000) { this.schedule(); return false; }
+        }
+        this.waitedAt = 0;
+        clearTimeout(this.timer); clearTimeout(this.retry);
         const p = Doc.p;
         Doc.dirty = false;
         this.status('Saving…');
+        let skipped = 0;
         try {
-          await this._save(p, this.savedAudio);
+          skipped = await this._save(p, this.savedAudio);
         } catch (err) {
           console.error(err);
           if (Doc.p !== p) continue;
           Doc.dirty = true;
           this.status('Not saved');
-          if (!this.failed) UI.toast('Saving failed: ' + err.message, 5000);
+          this.alarm('saving failed (' + err.message + ')');
           this.failed = true;
+          this.again(p);
           return false;
         }
         if (Doc.p === p) {
-          this.failed = false;
-          if (!Doc.dirty) this.status('Saved');
+          if (skipped) {
+            this.status('Not saved');
+            this.alarm(skipped + (skipped > 1 ? ' drawings' : ' drawing') + ' could not be saved (everything else was)');
+            this.failed = true;
+            this.again(p);
+          } else {
+            this.failed = false;
+            this.calm();
+            if (!Doc.dirty) this.status('Saved');
+          }
         }
       }
       return true;
@@ -176,24 +197,67 @@ const Saver = {
     }
   },
 
+  /* Try again in a few seconds after a problem, even if nothing else changes. */
+  again(p) { clearTimeout(this.retry); this.retry = setTimeout(() => { if (Doc.p === p) { Doc.dirty = true; this.save(); } }, 5000); },
+  /* The red bar: stays until a save works. */
+  alarm(msg) {
+    let el = document.getElementById('save-alarm');
+    if (!el) { el = h('div', { id: 'save-alarm', role: 'alert' }); document.body.append(el); }
+    el.textContent = 'NOT SAVED: ' + msg + '. Keep the app open; trying again. To keep a copy now: Export → Project file.';
+    el.classList.remove('hidden');
+    if (this.lastLogged !== msg) { this.lastLogged = msg; this.log(msg); }
+  },
+  calm() { const el = document.getElementById('save-alarm'); if (el) el.classList.add('hidden'); this.lastLogged = ''; },
+  log(msg) {
+    try {
+      const a = JSON.parse(localStorage.getItem(this.PROBLEMS) || '[]');
+      a.push({ t: new Date().toISOString(), v: typeof APP_VERSION !== 'undefined' ? APP_VERSION : '', msg: String(msg).slice(0, 240) });
+      localStorage.setItem(this.PROBLEMS, JSON.stringify(a.slice(-10)));
+    } catch (_) {}
+  },
+  /* What is saved of one drawing, taken now (before anything yields): a canvas, or its pixels when no canvas can be made. */
+  grab(src, b) {
+    if (!b) return { src };
+    try { const c = cropCanvas(src, b.x, b.y, b.w, b.h); if (c && c.width === b.w) return { src: c, own: true }; } catch (e) { console.warn(e); }
+    try { return { data: src.getContext('2d').getImageData(b.x, b.y, b.w, b.h) }; } catch (e) { console.warn(e); return {}; }
+  },
+  /* One drawing as a record: a PNG, or (no memory for a PNG) its raw pixels, or null when it can't even be read. */
+  async encode(im) {
+    if (im.src) {
+      try { return { x: im.x, y: im.y, blob: await canvasToBlob(im.src) }; }
+      catch (e) { console.warn('A drawing could not be made into a PNG; keeping its pixels', e); }
+    }
+    try {
+      if (typeof Render !== 'undefined' && Render.onionCache) Render.onionCache.clear(); // give canvas memory back
+      const d = im.data || im.src.getContext('2d').getImageData(0, 0, im.src.width, im.src.height);
+      return { x: im.x, y: im.y, raw: d.data.buffer, w: d.width, h: d.height };
+    } catch (e) { console.warn('A drawing could not be saved', e); return null; }
+  },
+
   async _save(p, savedAudio) {
     // Capture one coherent revision before yielding. Cropped canvases are replaced
     // when editing starts. Full canvases are still editable, so copy their pixels.
     const images = [], metaFrames = [], queued = new Set();
+    // a lasso selection that floats has cut its pixels out of the drawing: save the drawing as it was before (its backup)
+    const lifted = new Map(), fl = typeof Selection !== 'undefined' && Selection.floating;
+    if (fl && fl.parts) for (const pt of fl.parts) if (pt.cell && pt.backup) lifted.set(pt.cell, pt.backup);
     for (const frame of p.frames) {
       const refs = {};
       for (const l of p.layers) {
         const c = frame.cells[l.id];
         if (!c || !c.canvas) continue;
-        if (c.version !== c.saved && !queued.has(c)) { // a stretched drawing is stored once
+        const held = lifted.get(c);
+        if ((held || c.version !== c.saved) && !queued.has(c)) { // a stretched drawing is stored once
           queued.add(c);
-          let src = c.canvas, x = c.x, y = c.y;
-          if (c.full) {
-            const b = trimBounds(c.canvas);
+          const src = held || c.canvas;
+          let x = c.x, y = c.y, b = null;
+          if (c.full || held) {
+            b = trimBounds(src);
             if (!b) continue;
-            src = cropCanvas(c.canvas, b.x, b.y, b.w, b.h); x = b.x; y = b.y;
+            x = c.x + b.x; y = c.y + b.y;
           }
-          images.push({ cell: c, version: c.version, src, x, y });
+          // a floating lasso's drawing is saved again once it is put down (version null = not marked saved)
+          images.push({ cell: c, version: held ? null : c.version, x, y, ...this.grab(src, b) });
         }
         refs[l.id] = c.id;
       }
@@ -214,12 +278,16 @@ const Saver = {
     const index = { id: p.id, name: p.name, width: p.width, height: p.height, fps: p.fps, mode: p.mode || null, frames: p.frames.length, created: p.created, modified: p.modified, character: !!p.character };
     const thumbPromise = Render.projectThumb().catch((e) => { console.warn(e); return null; });
     const cellRecs = [];
-    for (const { cell, src, x, y } of images) {
-      cellRecs.push([cell.id, { x, y, blob: await canvasToBlob(src) }]);
+    let skipped = 0;
+    for (const im of images) {
+      const rec = await this.encode(im);
+      if (rec) cellRecs.push([im.cell.id, rec]); else { im.failed = true; skipped++; }
+      if (im.own) freeCanvas(im.src);
     }
     const thumb = await thumbPromise;
     await DB.saveProject(p.id, { index, meta, cells: cellRecs, audio: audioRecs, thumb });
-    for (const { cell, version } of images) cell.saved = version;
+    for (const im of images) if (!im.failed && im.version != null) im.cell.saved = im.version;
     for (const [id] of audioRecs) savedAudio.add(id);
+    return skipped;
   },
 };

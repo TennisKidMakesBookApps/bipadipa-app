@@ -335,7 +335,7 @@ const Exporter = {
       for (const [id, rec] of cells) {
         if (!used.has(id)) continue;
         pos[id] = { x: rec.x, y: rec.y };
-        await zw.add('cells/' + id + '.png', rec.blob);
+        await zw.add('cells/' + id + '.png', rec.blob || await canvasToBlob(await recToCanvas(rec))); // raw pixels become a PNG in the file
         if (prog && ++i % 20 === 0) prog.set(i / cells.size);
         if (prog && prog.cancelled) return null;
       }

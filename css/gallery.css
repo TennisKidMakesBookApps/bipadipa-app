@@ -131,3 +131,4 @@
 .studio-intro p.studio-sync { margin-top: 4px; font-size: 13px; opacity: .75; cursor: pointer; }
 .studio-intro p.studio-sync.bad { color: #c0392b; opacity: 1; }
 .studio-sync-btn { margin-top: 10px; border: 1px solid #c9bcd6; background: transparent; color: #493b56; border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+.studio-intro p.studio-saveproblem { color: #e53935; opacity: 1; }
